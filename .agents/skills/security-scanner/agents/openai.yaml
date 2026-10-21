@@ -1,0 +1,8 @@
+interface:
+  display_name: "security-scanner"
+  short_description: "Run a full security scan"
+
+policy:
+  allow_implicit_invocation: false
+ 
+

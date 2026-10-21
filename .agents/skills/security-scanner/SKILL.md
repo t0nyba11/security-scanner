@@ -1,6 +1,7 @@
 ---
 name: security-scanner
 description: Use when performing evidence-based security analysis of source code, dependencies, containers, infrastructure-as-code, secrets, or pull requests, and when producing developer-focused remediation guidance with severity, confidence, affected files, evidence, risk explanation, and recommended fixes.
+disable-model-invocation: true
 ---
 
 ## Operating Principle
