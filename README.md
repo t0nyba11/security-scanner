@@ -6,9 +6,11 @@ The skill is a set of instructions for an AI coding agent. It ships no scanners.
 
 ## What it does
 
-- **Source and secrets review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, insecure configuration, and exposed credentials.
+- **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, and Java.
+- **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed.
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, and Docker, plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
+- **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
 - **Pull request review:** new or worsened risk introduced by the change, kept separate from pre-existing issues. Inline comments are preferred for localized, actionable issues. Speculative or low-confidence concerns do not get blocking comments.
 
 Scanner-style matches are treated as leads, not findings. A finding is reported as confirmed only when it is tied to repository-specific evidence: a reachable source-to-sink path, a resolved dependency version inside an affected range, or a directly exposed configuration. Uncertain items are reported as potential issues, and areas the review did not cover are listed explicitly.
@@ -20,20 +22,72 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
 ├── SKILL.md                    # Main instructions: workflow, evidence standard, severity, report format
 ├── agents/openai.yaml          # Display name and invocation policy for agents that read this file
 └── references/                 # Loaded only when the review scope needs them
-    ├── source-review.md        # Application code and secrets
+    ├── source-review.md        # Application code: sources and sinks to search for, per language
+    ├── secrets.md              # Secret patterns, files to inspect, git history checks
     ├── dependencies.md         # Dependency inventory per ecosystem
     ├── cve-databases.md        # Public CVE database lookups: endpoints, commands, applicability checks
-    └── containers-iac.md       # Containers, Kubernetes, and IaC
+    ├── containers-iac.md       # Containers, Kubernetes, and IaC
+    ├── ci-cd.md                # GitHub Actions, GitLab CI, Jenkins, and build scripts
+    └── mappings.md             # CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 mappings
 ```
 
 ## Installation
+
+### With `npx skills` (recommended)
+
+The [`skills` CLI](https://github.com/vercel-labs/skills) installs skills straight from this repository. It finds the skill under `.agents/skills/security-scanner/` automatically.
+
+It needs Node.js 22.20 or later, but only to install. The skill itself still uses only tools that ship with the OS.
+
+Install into the current project for Claude Code:
+
+```
+npx skills add t0nyba11/security-scanner --skill security-scanner -a claude-code
+```
+
+Common variations:
+
+| Goal | Command |
+| --- | --- |
+| Install for your user account (all projects) | `npx skills add t0nyba11/security-scanner --skill security-scanner -a claude-code -g` |
+| Install for Codex | `npx skills add t0nyba11/security-scanner --skill security-scanner -a codex` |
+| Install for more than one agent | `npx skills add t0nyba11/security-scanner --skill security-scanner -a claude-code -a codex` |
+| Skip the prompts | Add `-y` |
+| Copy the files instead of symlinking them | Add `--copy` |
+| Pin a tag or commit | `npx skills add t0nyba11/security-scanner@<tag-or-commit> --skill security-scanner -a claude-code` |
+| See what the repository contains without installing | `npx skills add t0nyba11/security-scanner --list` |
+
+Where it installs:
+
+| Agent | Project install | Global install (`-g`) |
+| --- | --- | --- |
+| Claude Code | `.claude/skills/security-scanner/` | `~/.claude/skills/security-scanner/` |
+| Codex | `.agents/skills/security-scanner/` | `~/.agents/skills/security-scanner/` |
+
+Manage the installed skill:
+
+```
+npx skills list                       # list skills installed in this project (add -g for global)
+npx skills check                      # check for updates without changing anything
+npx skills update security-scanner    # update to the latest version (add -g for global)
+npx skills remove security-scanner    # uninstall (add -g for global)
+```
+
+Project installs are recorded in `skills-lock.json`. Commit that file so teammates can restore the same version with `npx skills install`.
+
+Notes:
+
+- If this repository is private, the CLI uses your existing git credentials (Git credential helper, GitHub CLI, or SSH keys). No extra flags are needed.
+- For public GitHub sources, `add` and `update` run a skills.sh security audit and send telemetry. Set `DO_NOT_TRACK=1` to turn both off.
+
+### Manually
 
 Copy (or symlink) the `.agents/skills/security-scanner` folder to where your agent loads skills:
 
 | Agent | Project-level location | User-level location |
 | --- | --- | --- |
 | Claude Code | `<project>/.claude/skills/security-scanner/` | `~/.claude/skills/security-scanner/` |
-| Agents that read `.agents/skills/` | `<project>/.agents/skills/security-scanner/` | See your agent's documentation |
+| Codex and other agents that read `.agents/skills/` | `<project>/.agents/skills/security-scanner/` | `~/.agents/skills/security-scanner/` |
 
 ## Usage
 
@@ -53,19 +107,27 @@ Narrow the scope when you can. The agent loads only the reference files the scop
 
 ## Requirements
 
-- **Required:** an HTTP client (`Invoke-RestMethod` in PowerShell, or `curl` in Bash) and outbound HTTPS access to the public vulnerability databases. No API keys are needed.
-- **Recommended:** [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) for fast repository search. It is not installed by default on most systems.
-- **Optional:** used only when already installed:
+The skill uses only tools that ship with the operating system, and it never installs anything.
+
+- **Required:** tools that ship with the OS:
+  - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`).
+  - Linux/macOS: `grep`, `cut`, and `curl`.
+  - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
+- **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
+  - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
   - The project's package manager (`dotnet`, `npm`, `pnpm`, `yarn`, `mvn`, `gradle`, `pip`, `poetry`, `uv`), to resolve exact dependency versions. Without one, the agent reads lockfiles directly.
   - `docker`, to read installed OS packages inside a container image. Without it, only the `FROM` tag and digest are checked.
-  - `git`, for pull request reviews.
   - A `GITHUB_TOKEN` environment variable, for a higher GitHub Advisory API rate limit.
 
-The skill does not install tools.
+All search patterns in the skill are written to work with both PowerShell `Select-String` and `grep -E`.
 
 ## Data sent to public databases
 
 Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent either, because they can reveal internal project names and invite dependency-confusion attacks. The report lists them as not checked. If outbound network calls are not allowed, the lookups are skipped and the report records the gap.
+
+## Sensitive data in reports
+
+Reports never reproduce secret values. A secret is shown only by its type and a short prefix (for example `AKIA****`), with the file and line. Personal data found in code, fixtures, logs, or data files is described by field type, never copied. Code quoted as evidence has embedded secrets or personal data replaced with `<REDACTED>`.
 
 ## Output
 
@@ -77,15 +139,14 @@ Reports follow this order:
 4. Coverage: what was reviewed, which lookups and searches ran, and what was not reviewed
 5. Recommended next steps
 
-Each finding includes a title, severity (Critical, High, Medium, Low, Info), confidence (High, Medium, Low), CWE / OWASP category, affected files and lines, evidence, a potential exploit scenario, suggested remediation, and how to validate the fix. See `SKILL.md` for the full format.
+Each finding includes a title, severity (Critical, High, Medium, Low, Info), confidence (High, Medium, Low), CWE / OWASP / NIST category, affected files and lines, evidence, a potential exploit scenario, suggested remediation, and how to validate the fix. See `SKILL.md` for the full format.
 
-Findings are mapped to OWASP Top 10, CWE, and NIST controls. Reports can be written as Markdown or HTML.
-
+Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using the table in `references/mappings.md`. Reports can be written as Markdown or HTML.
 
 ## Limitations
 
 - Known-vulnerability checks cover only packages with a known resolved version that are published to public registries. Vendored code, binaries, and private packages are not checked.
-- The agent assesses whether a vulnerable function is actually used by searching the code, not by full reachability analysis.
+- There is no static analysis tool. Code review relies on pattern searches and manual tracing, so it can miss issues that a dedicated SAST tool would find, and the agent assesses whether a vulnerable function is actually used by searching the code, not by full reachability analysis.
 - Unauthenticated rate limits apply (for example, NVD allows about 5 requests per 30 seconds). Large dependency trees take longer.
 - Advisory data changes over time, so results reflect the date of the review.
 - The review is AI-assisted and is not a substitute for a professional security assessment or penetration test.

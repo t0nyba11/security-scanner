@@ -12,7 +12,7 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 
 1. Scope the target: identify whether the request is for source code, dependencies, containers, infrastructure-as-code, secrets, a pull request, or a report.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
-3. Gather evidence from the repository first. Use fast search (`rg`) for discovery, then inspect the relevant code/configuration paths directly.
+3. Gather evidence from the repository first. Use the OS-native search commands under Repository Search for discovery, then inspect the relevant code/configuration paths directly.
 4. Check dependencies, OS packages, and base images against public vulnerability databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) using the OS's built-in HTTP client, as described in `references/cve-databases.md`. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
 6. Report confirmed findings separately from potential issues and coverage gaps.
@@ -23,21 +23,49 @@ Prefer commands that work on the current shell and OS. Detect the environment be
 
 * On Windows/PowerShell, use PowerShell-native commands and path syntax when possible.
 * On Linux/macOS shells, use POSIX-style commands and path syntax.
-* Use the built-in HTTP client (`Invoke-RestMethod` in PowerShell, `curl` in Bash) for public vulnerability database lookups.
-* Prefer `rg` for repository search when it is installed. It is not installed by default; fall back to `Select-String` in PowerShell or `grep -rn` in Bash. Do not install it.
-* Use language-native and package-manager CLIs only when they are already installed.
+* Use only tools that ship with the operating system: PowerShell cmdlets on Windows, and POSIX utilities (`grep`, `cut`, `curl`) on Linux/macOS. Use the built-in HTTP client (`Invoke-RestMethod` in PowerShell, `curl` in Bash) for public vulnerability database lookups.
+* Do not install tools, and do not require any that are not part of the OS. `git`, `docker`, and package-manager CLIs may be used only when they are already installed. Each reference gives a fallback for when they are not, and the report's Coverage section records what that fallback could not check.
 * Do not assume Unix tools such as `grep`, `find`, `sed`, `awk`, `xargs`, or `/bin/sh` are available on Windows.
 * Do not assume PowerShell cmdlets are available on Linux unless PowerShell is detected.
 * When documenting commands, label OS-specific examples.
+
+### Repository Search
+
+Use these commands for every pattern search. The patterns in the reference files are written to work with both. Replace `PATTERN`, and limit the file types with `-Include` / `--include` when a reference lists them.
+
+PowerShell:
+
+```powershell
+$skip = '[\\/](\.git|node_modules|bin|obj|dist|build|out|target|vendor|\.venv|venv|__pycache__)[\\/]'
+Get-ChildItem -Path . -Recurse -File -Include *.cs, *.cshtml |
+  Where-Object { $_.FullName -notmatch $skip } |
+  Select-String -CaseSensitive -Pattern 'PATTERN' |
+  ForEach-Object { '{0}:{1}: {2}' -f $_.Path, $_.LineNumber, $_.Line.Trim() }
+```
+
+Bash:
+
+```bash
+grep -rnIE --exclude-dir={.git,node_modules,bin,obj,dist,build,out,target,vendor,.venv,venv,__pycache__} \
+  --include='*.cs' --include='*.cshtml' -e 'PATTERN' .
+```
+
+* For a case-insensitive search, remove `-CaseSensitive` in PowerShell and add `-i` in Bash.
+* Drop `-Include` / `--include` to search all files.
+* For secret searches, use the commands in `references/secrets.md`, which print only `file:line`.
+* Excluded directories hold build output or third-party code. If vendored code ships with the application, search it separately and say so in Coverage.
 
 ## Review Areas
 
 Load only the reference files needed for the requested scope:
 
-* Source code and secrets review: see `references/source-review.md`
+* Source code review: see `references/source-review.md`
+* Secrets review, including git history: see `references/secrets.md`
 * Dependency and supply chain review: see `references/dependencies.md`
 * Known-vulnerability lookups against public CVE databases: see `references/cve-databases.md`
 * Container, Kubernetes, and infrastructure-as-code review: see `references/containers-iac.md`
+* CI/CD pipeline review: see `references/ci-cd.md`
+* CWE, OWASP, and NIST mappings for reports: see `references/mappings.md`
 
 ## Pull Request Reviews
 
@@ -52,11 +80,7 @@ Load only the reference files needed for the requested scope:
 ## Security Reporting
 
 * Generate Markdown and HTML reports
-* Map findings to:
-
-  * OWASP Top 10
-  * CWE
-  * NIST controls
+* Map each finding to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 using `references/mappings.md`. Do not use OWASP 2021 numbering. If a CWE has no OWASP 2025 category, write `OWASP: not mapped`.
 
 Default report order:
 
@@ -79,6 +103,16 @@ For each confirmed finding, establish:
 * Impact: security consequence for confidentiality, integrity, availability, tenancy, compliance, or supply chain trust
 
 Only create a confirmed finding when there is enough evidence for an owner to fix it without first redoing the investigation. Do not report a firm finding when evidence only shows a theoretical pattern with no reachable path. Put uncertain but useful observations under "Potential issues" or "Coverage gaps" with the uncertainty stated plainly.
+
+## Evidence Handling
+
+Reports, pull request comments, and chat output are shared more widely than the repository. Do not let them become a second exposure:
+
+* Never reproduce a secret value. Show only its type and a public prefix or the first 4 characters, whichever is shorter, followed by `****` (for example `AKIA****`). Cite the file and line instead of quoting the line.
+* Never copy personal data (names, email addresses, government IDs, financial or health data, and similar) from code, fixtures, logs, databases, or data files. Describe the field instead, for example "SSN column written to the application log in plaintext".
+* Read data files and logs only as far as needed to confirm a finding.
+* When quoting code as evidence, replace any embedded secret or personal data with a placeholder such as `<REDACTED>`.
+* Send nothing from the repository to outside services except what `references/cve-databases.md` allows (package coordinates and advisory IDs).
 
 ## Severity
 
@@ -108,7 +142,7 @@ Do not report:
 * Dependency CVEs without considering whether the vulnerable feature or version range applies
 * Private or internal packages as "no known vulnerabilities": they are never sent to public databases, so list them under Coverage as not checked
 * Test fixtures, examples, mocks, or documentation snippets as production vulnerabilities unless they are shipped or deployed
-* Secrets-looking strings without checking surrounding context
+* Secrets-looking strings without checking surrounding context (see `references/secrets.md` for how to classify them)
 * Missing web controls on non-web services
 * Theoretical injection, traversal, XSS, SSRF, or auth issues without a credible source-to-sink path
 * Generic best practices as vulnerabilities unless they create a risk in context
@@ -122,7 +156,7 @@ Use this structure for Markdown reports:
 
 Severity: High
 Confidence: Medium
-Category: CWE-89 / OWASP A03 Injection
+Category: CWE-89 / OWASP A05:2025 Injection / NIST SP 800-53 SI-10
 
 Affected files:
 - path/to/file.ext:42
@@ -149,5 +183,5 @@ Prefer concrete, developer-ready remediation over generic advice:
 * Recommend least-privilege permissions with specific scope reductions
 * Recommend dependency upgrades with version ranges and compatibility notes when known
 * Recommend secret rotation and history cleanup only when exposure is credible
-* Recommend image, Dockerfile, Kubernetes, and IaC changes that fit the existing deployment model
+* Recommend image, Dockerfile, Kubernetes, IaC, and CI/CD pipeline changes that fit the existing deployment model
 * Include tests, checks, or commands that would catch regressions

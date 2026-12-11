@@ -8,6 +8,7 @@ Use this reference when reviewing Dockerfiles, container images, Kubernetes mani
 * Kubernetes: excessive RBAC, privileged pods, host mounts, broad ingress, missing network policies, weak pod security
 * Cloud/IaC: public exposure, excessive permissions, unencrypted storage/logs/queues/databases, weak identity boundaries
 * Runtime hardening: missing resource limits, missing workload identity, permissive security contexts, disabled controls
+* Build and release pipelines: see `references/ci-cd.md`
 
 ## Review Notes
 
