@@ -11,4 +11,6 @@ Use this reference when reviewing Dockerfiles, container images, Kubernetes mani
 
 ## Review Notes
 
+Check base images and installed OS packages for known vulnerabilities using `references/cve-databases.md`, with the distro ecosystem (for example `Debian:12` or `Alpine:v3.19`) so that distro backports are respected. If the image cannot be pulled or inspected, review the `FROM` tag and digest only, and record the OS package check as a coverage gap. Review misconfigurations by reading the manifests and templates directly; no IaC scanner is required.
+
 Connect each issue to a deployed resource, reachable exposure, or permission boundary when possible. Prefer specific least-privilege, network, encryption, and runtime-hardening changes that fit the existing deployment model.

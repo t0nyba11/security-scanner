@@ -6,14 +6,14 @@ disable-model-invocation: true
 
 ## Operating Principle
 
-Treat automated scanner output, dependency advisories, and pattern matches as leads until they are connected to repository-specific evidence.
+Treat vulnerability database matches, dependency advisories, and pattern matches as leads until they are connected to repository-specific evidence.
 
 ## Workflow
 
 1. Scope the target: identify whether the request is for source code, dependencies, containers, infrastructure-as-code, secrets, a pull request, or a report.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
 3. Gather evidence from the repository first. Use fast search (`rg`) for discovery, then inspect the relevant code/configuration paths directly.
-4. Run relevant local tools when available and appropriate, such as package audit tools, SAST linters, secret scanners, SBOM generators, container scanners, or IaC scanners. Do not require a tool when manual review is more appropriate.
+4. Check dependencies, OS packages, and base images against public vulnerability databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) using the OS's built-in HTTP client, as described in `references/cve-databases.md`. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
 6. Report confirmed findings separately from potential issues and coverage gaps.
 
@@ -23,7 +23,9 @@ Prefer commands that work on the current shell and OS. Detect the environment be
 
 * On Windows/PowerShell, use PowerShell-native commands and path syntax when possible.
 * On Linux/macOS shells, use POSIX-style commands and path syntax.
-* Prefer cross-platform tools when available: `rg`, language-native CLIs, package-manager CLIs, `osv-scanner`, `trivy`, `syft`, `grype`.
+* Use the built-in HTTP client (`Invoke-RestMethod` in PowerShell, `curl` in Bash) for public vulnerability database lookups.
+* Prefer `rg` for repository search when it is installed. It is not installed by default; fall back to `Select-String` in PowerShell or `grep -rn` in Bash. Do not install it.
+* Use language-native and package-manager CLIs only when they are already installed.
 * Do not assume Unix tools such as `grep`, `find`, `sed`, `awk`, `xargs`, or `/bin/sh` are available on Windows.
 * Do not assume PowerShell cmdlets are available on Linux unless PowerShell is detected.
 * When documenting commands, label OS-specific examples.
@@ -34,6 +36,7 @@ Load only the reference files needed for the requested scope:
 
 * Source code and secrets review: see `references/source-review.md`
 * Dependency and supply chain review: see `references/dependencies.md`
+* Known-vulnerability lookups against public CVE databases: see `references/cve-databases.md`
 * Container, Kubernetes, and infrastructure-as-code review: see `references/containers-iac.md`
 
 ## Pull Request Reviews
@@ -49,7 +52,6 @@ Load only the reference files needed for the requested scope:
 ## Security Reporting
 
 * Generate Markdown and HTML reports
-* Create Azure DevOps work items
 * Map findings to:
 
   * OWASP Top 10
@@ -92,7 +94,7 @@ Use severity based on impact and exploitability in this codebase:
 
 Use confidence to describe evidence quality:
 
-* High: confirmed vulnerable code path, affected version and applicability, reproducible scanner evidence, or direct configuration exposure
+* High: confirmed vulnerable code path, affected version and applicability, a database advisory whose affected range and vulnerable feature are confirmed to apply, or direct configuration exposure
 * Medium: likely issue with strong indicators but incomplete runtime, deployment, or usage context
 * Low: plausible concern that needs owner confirmation or additional evidence
 
@@ -104,6 +106,7 @@ Do not report:
 
 * Vulnerable dependencies that are not present in a lockfile, installed manifest, image, or SBOM
 * Dependency CVEs without considering whether the vulnerable feature or version range applies
+* Private or internal packages as "no known vulnerabilities": they are never sent to public databases, so list them under Coverage as not checked
 * Test fixtures, examples, mocks, or documentation snippets as production vulnerabilities unless they are shipped or deployed
 * Secrets-looking strings without checking surrounding context
 * Missing web controls on non-web services
@@ -125,7 +128,7 @@ Affected files:
 - path/to/file.ext:42
 
 Evidence:
-<specific code, configuration, dependency, or scanner evidence>
+<specific code, configuration, dependency, or advisory evidence (advisory ID, affected range, resolved version)>
 
 Potential Scenario:
 <potential exploit scenario and impact>

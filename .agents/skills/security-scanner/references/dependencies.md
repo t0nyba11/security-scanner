@@ -17,6 +17,8 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
+Check resolved packages for known vulnerabilities by querying public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed.
+
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 
 ## Language Ecosystems
@@ -30,13 +32,13 @@ Review:
 * Central package management, floating versions, private feeds, package source mapping, and restore lock mode
 * SDK/runtime versions and container base images for deployed .NET apps
 
-Useful tools when available:
+Inventory commands when the toolchain is present:
 
-* `dotnet list package --vulnerable --include-transitive`
+* `dotnet list package --include-transitive` (resolved versions)
+* `dotnet list package --vulnerable --include-transitive` (*built-in audit*)
 * `dotnet list package --outdated`
-* `dotnet list package --include-transitive`
 * `dotnet restore --locked-mode`
-* `osv-scanner`
+* Without the SDK, read `packages.lock.json` or `obj/project.assets.json` directly
 
 ### Docker
 
@@ -46,13 +48,12 @@ Review:
 * OS package installs: `apt`, `apk`, `yum`, `dnf`, `pip`, `npm`, `mvn`, `gradle`
 * Multi-stage builds and whether vulnerable build-time dependencies ship in the final image
 
-Useful tools when available:
+Inventory commands when the toolchain is present:
 
-* `trivy image`
-* `trivy fs`
-* `grype`
-* `syft`
-* `docker scout`
+* Base image name, tag, and digest from the `FROM` lines
+* Installed OS packages, if the image is available locally: `docker run --rm --entrypoint cat <image> /var/lib/dpkg/status` (Debian/Ubuntu), `/lib/apk/db/installed` (Alpine), or `rpm -qa` (RHEL-based)
+* `/etc/os-release` from the image, to pick the OSV distro ecosystem (e.g. `Debian:12`, `Alpine:v3.19`)
+* Language packages copied into the final stage: inspect their lockfiles as for the matching ecosystem
 
 ### Java
 
@@ -62,13 +63,12 @@ Review:
 * Maven/Gradle dependency trees and lockfiles where present
 * Parent BOMs, plugin versions, repository sources, and transitive dependencies
 
-Useful tools when available:
+Inventory commands when the toolchain is present:
 
 * `mvn dependency:tree`
-* `mvn org.owasp:dependency-check-maven:check`
 * `gradle dependencies`
 * `gradle dependencyInsight`
-* `osv-scanner`
+* Without Maven or Gradle, read `gradle.lockfile`, or treat `pom.xml` versions as unresolved and say so in Coverage
 
 ### JavaScript / TypeScript
 
@@ -78,14 +78,12 @@ Review:
 * `dependencies` vs `devDependencies`
 * Install scripts, package manager config, registry overrides, resolutions/overrides
 
-Useful tools when available:
+Inventory commands when the toolchain is present:
 
-* `npm audit`
-* `npm ls`
-* `yarn npm audit`
-* `pnpm audit`
-* `pnpm list`
-* `osv-scanner`
+* `npm ls --all`
+* `pnpm list --depth Infinity`
+* Without Node.js, read `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml` directly
+* `npm audit`, `yarn npm audit`, `pnpm audit` (*built-in audit*)
 
 ### Python
 
@@ -95,10 +93,9 @@ Review:
 * Runtime vs dev/test dependency groups
 * Unpinned or broadly pinned packages
 
-Useful tools when available:
+Inventory commands when the toolchain is present:
 
-* `pip-audit`
-* `safety`
+* `pip freeze` (in the project's environment)
 * `poetry show --tree`
 * `uv pip tree`
-* `osv-scanner`
+* Without these, read `poetry.lock`, `Pipfile.lock`, `uv.lock`, or fully pinned `requirements*.txt` directly
