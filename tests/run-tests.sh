@@ -11,7 +11,7 @@ set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 skill="$root/.agents/skills/security-scanner"
 fixtures="$root/tests/fixtures"
-tmp=$(mktemp -d 2>/dev/null || mktemp -d -t sstest)
+tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bash_bin=${BASH:-bash}
 failures=0

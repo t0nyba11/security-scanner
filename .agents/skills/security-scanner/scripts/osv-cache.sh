@@ -2,7 +2,7 @@
 # Checks a dependency inventory against the local OSV cache, querying OSV.dev only for packages
 # that are not cached or whose cached result is out of date.
 #
-# Uses only bash (3.2 or later), curl, and standard POSIX utilities (no jq).
+# Uses only bash, curl, and the standard GNU utilities that ship with Linux and Git for Windows (no jq).
 #
 # Usage: osv-cache.sh [--cache-dir DIR] [--max-age-hours N] [--batch-size N] [--refresh] [--offline] INVENTORY
 #
@@ -57,7 +57,7 @@ done
 inventory=$1
 if [ "$batch_size" -lt 1 ] || [ "$batch_size" -gt 1000 ]; then echo "--batch-size must be between 1 and 1000" >&2; exit 2; fi
 
-work=$(mktemp -d 2>/dev/null || mktemp -d -t osvcache)
+work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # The helpers below avoid starting external programs per package, which is slow on large
@@ -183,13 +183,12 @@ while IFS=$'\t' read -r eco name ver _ || [ -n "${eco:-}" ]; do
   count=$((count + 1))
 done < "$inventory"
 
-# Modified times of the cached files, from one batched stat call (GNU stat, then BSD/macOS stat).
+# Modified times of the cached files, from one batched stat call.
 existing=()
 for ((i = 0; i < count; i++)); do [ -f "${files[i]}" ] && existing+=("$i"); done
 if [ "${#existing[@]}" -gt 0 ]; then
-  if stat -c %Y / >/dev/null 2>&1; then stat_args=(-c %Y); else stat_args=(-f %m); fi
   for i in "${existing[@]}"; do printf '%s\0' "${files[i]}"; done |
-    xargs -0 stat "${stat_args[@]}" > "$work/mtimes.txt"
+    xargs -0 stat -c %Y > "$work/mtimes.txt"
   j=0
   while IFS= read -r t; do
     i=${existing[j]}; j=$((j + 1))

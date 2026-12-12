@@ -22,8 +22,9 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 Prefer commands that work on the current shell and OS. Detect the environment before suggesting or running platform-specific commands.
 
 * On Windows/PowerShell, use PowerShell-native commands and path syntax when possible.
-* On Linux/macOS shells, use POSIX-style commands and path syntax.
-* Use only tools that ship with the operating system: PowerShell cmdlets on Windows, and POSIX utilities (`grep`, `cut`, `curl`) on Linux/macOS. Use the built-in HTTP client (`Invoke-RestMethod` in PowerShell, `curl` in Bash) for public vulnerability database lookups.
+* On Linux, use POSIX-style commands and path syntax.
+* Supported platforms are Windows and Linux.
+* Use only tools that ship with the operating system: PowerShell cmdlets on Windows, and POSIX utilities (`grep`, `cut`, `curl`) on Linux. Use the built-in HTTP client (`Invoke-RestMethod` in PowerShell, `curl` in Bash) for public vulnerability database lookups.
 * Do not install tools, and do not require any that are not part of the OS. `git`, `docker`, and package-manager CLIs may be used only when they are already installed. Each reference gives a fallback for when they are not, and the report's Coverage section records what that fallback could not check.
 * Do not assume Unix tools such as `grep`, `find`, `sed`, `awk`, `xargs`, or `/bin/sh` are available on Windows.
 * Do not assume PowerShell cmdlets are available on Linux unless PowerShell is detected.

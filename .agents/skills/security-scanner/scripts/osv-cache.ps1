@@ -4,7 +4,7 @@ Checks a dependency inventory against the local OSV cache, querying OSV.dev only
 that are not cached or whose cached result is out of date.
 
 .DESCRIPTION
-Uses only what ships with PowerShell (5.1 on Windows, or 7+ on any OS).
+Uses only what ships with PowerShell (5.1 on Windows, or 7+ on Windows or Linux).
 
 The inventory is a UTF-8 text file with one package per line, three tab-separated columns:
     ecosystem<TAB>name<TAB>version

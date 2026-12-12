@@ -33,7 +33,7 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
     ├── ci-cd.md                # GitHub Actions, GitLab CI, Jenkins, and build scripts
     └── mappings.md             # CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 mappings
 tests/                          # Tests for the scripts, redaction filter, and search patterns (not installed)
-.github/workflows/test.yml      # Runs the tests on Ubuntu, macOS, and Windows
+.github/workflows/test.yml      # Runs the tests on Ubuntu and Windows
 ```
 
 ## Installation
@@ -118,11 +118,13 @@ Narrow the scope when you can. The agent loads only the reference files the scop
 
 ## Requirements
 
-The skill uses only tools that ship with the operating system, and it never installs anything. The only files it writes outside the scratch directory are its vulnerability data cache, at `$env:LOCALAPPDATA\security-scanner\cve-cache` on Windows and `~/.cache/security-scanner/cve-cache` on Linux and macOS. Delete that folder at any time to clear the cache.
+The skill uses only tools that ship with the operating system, and it never installs anything. The only files it writes outside the scratch directory are its vulnerability data cache, at `$env:LOCALAPPDATA\security-scanner\cve-cache` on Windows and `~/.cache/security-scanner/cve-cache` on Linux. Delete that folder at any time to clear the cache.
+
+Supported platforms are Windows and Linux. macOS is not supported.
 
 - **Required:** tools that ship with the OS:
   - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`). The lookup script runs with `-ExecutionPolicy Bypass`; if Group Policy blocks scripts, the agent makes the API calls directly instead.
-  - Linux/macOS: `bash`, `curl`, `grep`, `sed`, `awk`, `cut`, `paste`, `stat`, and `date`.
+  - Linux: `bash`, `curl`, `grep`, `sed`, `awk`, `cut`, `paste`, `stat`, and `date` (GNU versions).
   - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
   - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
@@ -163,7 +165,7 @@ Reports are written in Markdown, or HTML on request, to a path you name or to th
 
 ## Testing
 
-`tests/` checks the cache scripts against OSV.dev, the redaction filters against fake secrets, and that every search pattern compiles in `grep -E` and .NET regex and matches a sample. GitHub Actions runs it on every push and pull request, and weekly, on Ubuntu, macOS (system Bash 3.2), and Windows (PowerShell 5.1 and 7). To run it locally:
+`tests/` checks the cache scripts against OSV.dev, the redaction filters against fake secrets, and that every search pattern compiles in `grep -E` and .NET regex and matches a sample. GitHub Actions runs it on every push and pull request, and weekly, on Ubuntu and Windows (Git Bash, PowerShell 5.1, and PowerShell 7). To run it locally:
 
 ```
 bash tests/run-tests.sh

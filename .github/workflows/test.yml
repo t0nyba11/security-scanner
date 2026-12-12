@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -25,14 +25,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # macOS runs the system Bash 3.2 on purpose: it is what macOS users have.
       # The runner context is only available at step level, so each step sets SHARED_CACHE.
       - name: Bash tests
         shell: bash
         env:
           SHARED_CACHE: ${{ runner.temp }}/shared-cache
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then /bin/bash tests/run-tests.sh; else bash tests/run-tests.sh; fi
+        run: bash tests/run-tests.sh
 
       - name: PowerShell 7 tests
         shell: pwsh
