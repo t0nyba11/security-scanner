@@ -1,2 +1,5 @@
 *.sh text eol=lf
 tests/fixtures/** text eol=lf
+*.awk text eol=lf
+.agents/skills/security-scanner/*.md text eol=lf
+.agents/skills/security-scanner/references/*.md text eol=lf

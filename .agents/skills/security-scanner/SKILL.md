@@ -13,7 +13,7 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 1. Scope the target: identify whether the request is for source code, dependencies, containers, infrastructure-as-code, secrets, a commit range, or a report.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
 3. Gather evidence from the repository first. Use the OS-native search commands under Repository Search for discovery, then inspect the relevant code/configuration paths directly.
-4. Build the full dependency inventory first (`references/dependencies.md`), then check it against the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, using the OS's built-in HTTP client. Use the bundled `scripts/osv-lookup.ps1` or `scripts/osv-lookup.sh` for the OSV package lookups. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
+4. Build the full dependency inventory first (`references/dependencies.md`), then apply the lookup mode in `references/cve-databases.md` to each resolved package independently. Public mode checks only confirmed public coordinates against the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, using the OS's built-in HTTP client. Use the bundled `scripts/osv-lookup.ps1` or `scripts/osv-lookup.sh` for the OSV package lookups. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
 6. Report confirmed findings separately from potential issues and coverage gaps.
 
@@ -54,25 +54,28 @@ Then, for each search:
 ```powershell
 Find-RepoFiles '*.cs', '*.cshtml' |
   Select-String -CaseSensitive -Pattern 'PATTERN' |
-  ForEach-Object { '{0}:{1}: {2}' -f $_.Path, $_.LineNumber, $_.Line.Trim() }
+  ForEach-Object { '{0}:{1}' -f $_.Path, $_.LineNumber }
 ```
 
 Bash:
 
 ```bash
-grep -rnIE --exclude-dir={.git,node_modules,bin,obj,dist,build,out,target,vendor,.venv,venv,__pycache__} \
-  --include='*.cs' --include='*.cshtml' -e 'PATTERN' .
+grep -rnIHEZ --exclude-dir={.git,node_modules,bin,obj,dist,build,out,target,vendor,.venv,venv,__pycache__} \
+  --include='*.cs' --include='*.cshtml' -e 'PATTERN' . |
+  while IFS= read -r -d '' path && IFS= read -r match; do
+    printf '%s:%s\n' "$path" "${match%%:*}"
+  done
 ```
 
 * For a case-insensitive search, remove `-CaseSensitive` in PowerShell and add `-i` in Bash.
 * Call `Find-RepoFiles` with no arguments, or drop `--include`, to search all files.
 * If the review creates or deletes files in the repository (it should not), run `$repoFiles = @(Get-RepoFiles)` again.
-* For secret searches, use the commands in `references/secrets.md`, which print only `file:line`. If a general search prints a line that looks like it holds a credential, stop printing that file's lines and switch to the redaction filter in `references/secrets.md`.
+* Use location-only output for every search. Load and test the Redacted View functions in `references/secrets.md` before inspecting any content. Use `Show-Redacted` or `show_redacted` for context and filter whole files before selecting lines. Never display raw source, configuration, matching text, commit messages or patches. Parse structured inventory data locally without printing raw input.
 * Excluded directories hold build output or third-party code. If vendored code ships with the application, search it separately and say so in Coverage.
 
 ## Review Areas
 
-Load only the reference files needed for the requested scope:
+Always load the redaction instructions in `references/secrets.md`. Load other reference files as needed for the requested scope:
 
 * Source code review: see `references/source-review.md`
 * Secrets review, including git history: see `references/secrets.md`
@@ -87,7 +90,7 @@ Load only the reference files needed for the requested scope:
 When the user asks to review what changed between two commits or branches (for example, "this branch against main"), work from local git only:
 
 * List the changed files, then choose which to read: `git diff --name-status <base>...<head>`. Read only the changed files relevant to the security review (code, build, dependency, container, IaC, and pipeline files), not every file in the range.
-* Apply the Secrets review rules to the changes: view credential-bearing lines only through the redaction filter in `references/secrets.md`.
+* Apply the Secrets review rules to the changes: view all content only through the redaction filter in `references/secrets.md`.
 * For dependencies, compare the two commits as described in Comparing Two Commits in `references/dependencies.md`, instead of looking up the whole inventory.
 * Report new or worsened risk introduced in the range, and keep pre-existing issues separate from it.
 
@@ -130,7 +133,8 @@ Reports and chat output are shared more widely than the repository. Do not let t
 * Never copy personal data (names, email addresses, government IDs, financial or health data, and similar) from code, fixtures, logs, databases, or data files. Describe the field instead, for example "SSN column written to the application log in plaintext".
 * Read data files and logs only as far as needed to confirm a finding.
 * When quoting code as evidence, replace any embedded secret or personal data with a placeholder such as `<REDACTED>`.
-* Send nothing from the repository to outside services except what `references/cve-databases.md` allows (package coordinates and advisory IDs), and what the toolchain's built-in audits send.
+* Apply lookup mode to every outbound operation including manual fallbacks, registry checks and audits. Default to public mode. Never send private or unknown coordinates to public services. Private mode uses only an explicitly trusted internal OSV mirror. Offline mode forbids network requests. Never prune transitive dependencies because a parent is private. Report skipped, unresolved, partial and failed checks in Coverage.
+
 * Never execute a container image under review. Read its files with `docker create` and `docker cp` as described in `references/dependencies.md`.
 
 ## Severity
@@ -161,7 +165,7 @@ Do not report:
 
 * Vulnerable dependencies that are not present in a lockfile, installed manifest, image, or SBOM
 * Dependency CVEs without considering whether the vulnerable feature or version range applies
-* Private packages as "no known vulnerabilities" when OSV returns nothing: say "no public advisories", because public databases rarely cover unpublished code
+* Skipped or incomplete packages as clean. Count only completed lookups as checked
 * Test fixtures, examples, mocks, or documentation snippets as production vulnerabilities unless they are shipped or deployed
 * Secrets-looking strings without checking their redacted context (see `references/secrets.md` for how to classify them)
 * Missing web controls on non-web services

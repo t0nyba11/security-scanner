@@ -1,8 +1,8 @@
-# Test inventory: ecosystem<TAB>name<TAB>version. Public packages and one name that does not exist.
-npm	lodash	4.17.20
-NuGet	Newtonsoft.Json	12.0.1
-npm	security-scanner-test-no-such-package	1.0.0
-npm	@types/node	20.0.0
-GitHub Actions	actions/download-artifact
-pkg:npm/lodash@4.17.20?vcs_url=example
-pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1
+# Test inventory: ecosystem<TAB>name<TAB>version<TAB>visibility. Public packages and one synthetic test name.
+npm	lodash	4.17.20	public
+NuGet	Newtonsoft.Json	12.0.1	public
+npm	security-scanner-test-no-such-package	1.0.0	public
+npm	@types/node	20.0.0	public
+GitHub Actions	actions/download-artifact		public
+pkg:npm/lodash@4.17.20?vcs_url=example	public
+pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1	public

@@ -15,3 +15,6 @@ steps:[REDACTED]
 <add key="[REDACTED]" value="[REDACTED]"/>
 psql postgres://[REDACTED]@db.example.com/app
 connect("[REDACTED]")
+// api_key=[REDACTED]
+client.Connect(`[REDACTED]`);
+// Bearer [REDACTED]

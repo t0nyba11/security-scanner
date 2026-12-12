@@ -1,0 +1,5 @@
+# Private parent with a public transitive dependency, plus unclassified entries
+npm	internal-parent	1	private
+npm	lodash	4.17.20	public
+npm	legacy	1
+pkg:npm/unknown@1	unknown

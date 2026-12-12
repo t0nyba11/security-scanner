@@ -17,7 +17,7 @@ Secret values must not enter the session at all, not only the report. Anything p
 
 ## Redacted View
 
-Use this filter for every look at a matched line, a config file, or a file at an old commit. It prints key names and structure, and replaces values with `[REDACTED]`, or with `[PLACEHOLDER]` when the whole value is an environment-variable reference (`${VAR}`, `$VAR`, `%VAR%`), a template (`{{ ... }}`), an angle-bracket placeholder (`<your-key>`), `changeme`, or `xxxx`. It also redacts any run of 20 or more token characters, quoted strings on lines that are not assignments, XML element text (`<password>...</password>`), the word after `password` or `passwd` (`.netrc` style), credentials in URLs, and the indented lines of a YAML block value (`key: |` or `key: >`) under a key whose name suggests a secret.
+Use this filter before displaying any repository content, including ordinary source matches and historical files. It prints key names and structure, and replaces values with `[REDACTED]`, or with `[PLACEHOLDER]` when the whole value is an environment-variable reference (`${VAR}`, `$VAR`, `%VAR%`), a template (`{{ ... }}`), an angle-bracket placeholder (`<your-key>`), `changeme`, or `xxxx`. It also redacts any run of 20 or more token characters, quoted strings on lines that are not assignments, XML element text (`<password>...</password>`), the word after `password` or `passwd` (`.netrc` style), credentials in URLs, and the indented lines of a YAML block value (`key: |` or `key: >`) under a key whose name suggests a secret.
 
 The filter keeps track of YAML blocks across lines, so always run it over the whole file or whole piped text, even when you only need a few lines. `Show-Redacted` and `show_redacted` do this for you.
 
@@ -33,7 +33,8 @@ function Format-Redacted([string]$Line) {
   if ($Line -match ($key + $placeholder)) { return $Matches[1] + '[PLACEHOLDER]' }
   if ($Line -match $key) { return $Matches[1] + '[REDACTED]' }
   $Line -replace '>[^<]+</', '>[REDACTED]</' -replace '(password|passwd)[ \t]+[^ \t]+', '$1 [REDACTED]' `
-    -replace '"[^"]*"', '"[REDACTED]"' -replace "'[^']*'", "'[REDACTED]'" -replace '://[^/@ \t]+@', '://[REDACTED]@'
+    -replace '"[^"]*"', '"[REDACTED]"' -replace "'[^']*'", "'[REDACTED]'" -replace '://[^/@ \t]+@', '://[REDACTED]@' `
+    -replace '((?:password|passwd|pwd|secret|token|api[_-]?key|authorization)[ \t]*[:=][ \t]*|Bearer[ \t]+).*', '$1[REDACTED]' -replace '`[^`]*`', '`[REDACTED]`'
 }
 
 # Whole file or piped text: also hides YAML block values under secret-like keys
@@ -94,6 +95,8 @@ s#(password|passwd)[[:blank:]]+[^[:blank:]]+#\1 [REDACTED]#g
 s#"[^"]*"#"[REDACTED]"#g
 s#'[^']*'#'[REDACTED]'#g
 s#://[^/@[:blank:]]+@#://[REDACTED]@#g
+s#((password|passwd|pwd|secret|token|api[_-]?key|authorization)[[:blank:]]*[:=][[:blank:]]*|Bearer[[:blank:]]+).*#\1[REDACTED]#I
+s#`[^`]*`#`[REDACTED]`#g
 EOF
 )
 redact() { awk "$REDACT_AWK" | sed -E "$REDACT_SED"; }
@@ -107,7 +110,7 @@ show_redacted() {
 # Whole file: redact < FILE
 ```
 
-The Bash filter is case-sensitive, so `CHANGEME` shows as `[REDACTED]`; treat that as a placeholder only if the key and file also suggest it. Its `.netrc` rule matches lowercase `password` and `passwd` only, which is how `.netrc` files are written.
+The Bash placeholder check is case-sensitive, so `CHANGEME` shows as `[REDACTED]`; treat that as a placeholder only if the key and file also suggest it. Its `.netrc` rule matches lowercase `password` and `passwd` only, which is how `.netrc` files are written.
 
 ### Check the Filter
 
@@ -128,21 +131,7 @@ PowerShell: `$t = @(<the lines above, quoted>); $t | Format-RedactedText`. Bash:
 
 The patterns are portable: they work with both PowerShell `Select-String` (.NET regex) and `grep -E`. They avoid `\d`, `\b`, `\s`, POSIX classes, and lookarounds. Patterns marked *case-insensitive* need `-i` in grep, and no `-CaseSensitive` in PowerShell.
 
-PowerShell (prints `file:line` only; define `$repoFiles` and `Find-RepoFiles` from Repository Search in `SKILL.md` first):
-
-```powershell
-$binary = '.png','.jpg','.jpeg','.gif','.ico','.pdf','.zip','.gz','.dll','.exe','.so','.dylib','.jar','.class','.woff','.woff2','.ttf'
-Find-RepoFiles | Where-Object { $_.Extension -notin $binary } |
-  Select-String -CaseSensitive -Pattern 'PATTERN' |
-  ForEach-Object { '{0}:{1}' -f $_.Path, $_.LineNumber }
-```
-
-Bash (prints `file:line` only):
-
-```bash
-grep -rnIE --exclude-dir={.git,node_modules,bin,obj,dist,build,out,target,vendor,.venv,venv,__pycache__} \
-  -e 'PATTERN' . | cut -d: -f1,2
-```
+Use the location-only commands in Repository Search in `SKILL.md` for both shells. Search all file types by omitting the include filters. Exclude binary files in PowerShell with `Where-Object` before `Select-String`. Use the same Redacted View functions above for all subsequent content inspection.
 
 ## Patterns
 
@@ -220,13 +209,13 @@ Use these only when `git` is installed. They list commits and file names, not se
 Commits that added or removed a matching string:
 
 ```
-git log --all --oneline -G "PATTERN"
+git log --all --format=%h -G "PATTERN"
 ```
 
 Sensitive files ever committed, including ones since deleted:
 
 ```
-git log --all --oneline --name-status -- "*.pem" "*.key" "*.pfx" "*.p12" "*id_rsa*" ".env" "*.env" "*.tfvars" "*.tfstate"
+git log --all --format=%h --name-status -- "*.pem" "*.key" "*.pfx" "*.p12" "*id_rsa*" ".env" "*.env" "*.tfvars" "*.tfstate"
 ```
 
 Whether a commit has been pushed (it appears on a remote branch):
@@ -235,7 +224,7 @@ Whether a commit has been pushed (it appears on a remote branch):
 git branch -r --contains <commit>
 ```
 
-Inspect a flagged commit with `git show <commit> --stat` first. Do not run `git show <commit>` or `git log -p` unfiltered: they print the secret. To see the relevant file at that commit, pipe it through the redaction filter:
+Inspect a flagged commit with `git show --format=%h <commit> --stat` first. Do not run `git show <commit>` or `git log -p` unfiltered: they print the secret. To see the relevant file at that commit, pipe it through the redaction filter:
 
 ```powershell
 git show "<commit>:<path>" | Format-RedactedText

@@ -30,6 +30,15 @@ if diff "$fixtures/redact-expected.txt" "$tmp/redact-out.txt"; then pass "redact
 show_redacted "$fixtures/redact-input.txt" 6 > "$tmp/show-out.txt"
 if grep -q Hunter2pw "$tmp/show-out.txt"; then fail "redaction: show_redacted leaked inside a YAML block"; else pass "redaction: show_redacted hides YAML block values"; fi
 
+# Run the actual general search example against a credential in ordinary code.
+printf '%s\n' 'client.Connect("Hunter2pw");' > "$tmp/example.cs"
+search=$(sed -n '/^grep -rnIHEZ /,/^  done$/p' "$skill/SKILL.md" | sed 's/PATTERN/Connect/')
+location=$(cd "$tmp" && eval "$search")
+context=$(show_redacted "$tmp/example.cs" 1)
+if [[ $location == './example.cs:1' && $context == *'[REDACTED]'* && $context != *Hunter2pw* ]]; then
+  pass 'ordinary source search shows only location and redacted context'
+else fail 'ordinary source search'; fi
+
 # --- Search patterns --------------------------------------------------------------------------
 
 for f in source-review.md secrets.md ci-cd.md containers-iac.md; do
@@ -55,6 +64,55 @@ else pass "patterns: all $total compile in grep -E and match a sample"; fi
 
 script="$skill/scripts/osv-lookup.sh"
 inventory="$fixtures/inventory.tsv"
+# Intercept curl in a subshell so no mixed inventory can reach a real service.
+mock_lookup() (
+  export fixtures tmp scenario=$1
+  shift
+  : > "$tmp/requests"
+  curl() {
+    local url body out
+    while [ $# -gt 0 ]; do
+      case $1 in
+        -X) url=$3; shift 3 ;;
+        --data-binary) body=$(cat "${2#@}"); shift 2 ;;
+        -o) out=$2; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    printf '%s %s\n' "$url" "$body" >> "$tmp/requests"
+    if [[ $scenario == mirror ]]; then echo '{"results":[{},{}]}' > "$out"
+    elif [[ $scenario == malformed ]]; then echo '{"results":[{]}' > "$out"
+    elif [[ $url == */querybatch ]]; then cp "$fixtures/batch.json" "$out"
+    elif [[ $body != *'"page_token":"page2="'* || $scenario == loop ]]; then cp "$fixtures/first.json" "$out"
+    elif [[ $scenario == interrupted ]]; then return 1
+    else cp "$fixtures/last.json" "$out"; fi
+    printf 200
+  }
+  export -f curl
+  "$bash_bin" "$script" "$@" "$fixtures/mixed.tsv" "$tmp/$scenario" > "$tmp/rows"
+)
+if mock_lookup complete && ! grep -Eq 'internal-parent|unknown|legacy' "$tmp/requests" &&
+   grep -q lodash "$tmp/requests" && [ "$(grep -c '^skipped' "$tmp/rows")" = 3 ] &&
+   grep -q $'^ok\tTEST-A,TEST-B\t' "$tmp/rows" &&
+   [ "$(wc -l < "$tmp/complete/advisories.tsv")" -eq 3 ] && grep -q CVE-2000-1234 "$tmp/complete/advisories.tsv"; then
+  pass 'public child only, all pages merged and deduplicated'
+else fail 'public filtering and pagination'; fi
+if mock_lookup mirror --mode private --internal-url https://mirror.example.org &&
+   grep -q '^https://mirror.example.org/v1/querybatch .*internal-parent' "$tmp/requests" &&
+   ! grep -Eq 'unknown|legacy|api.osv.dev' "$tmp/requests" && [ "$(grep -c '^ok' "$tmp/rows")" = 2 ]; then
+  pass 'private mirror only'
+else fail 'private mode'; fi
+if mock_lookup offline --mode offline && [ ! -s "$tmp/requests" ] && [ "$(grep -c '^skipped' "$tmp/rows")" = 4 ]; then
+  pass 'offline sends nothing'
+else fail 'offline mode'; fi
+for scenario in interrupted loop; do
+  if mock_lookup "$scenario" && grep -q $'^partial\tTEST-A\t' "$tmp/rows" && grep -q TEST-A "$tmp/$scenario/advisories.tsv"; then
+    pass "$scenario preserves partial coverage"
+  else fail "$scenario pagination"; fi
+done
+if mock_lookup malformed && grep -q '^failed' "$tmp/rows"; then pass 'invalid batch rejected'; else fail 'invalid batch'; fi
+
+if [ "${1:-}" != --offline ]; then
 packages=$(grep -cv '^#' "$inventory")
 
 # check_statuses LABEL STATUS OUTPUT_FILE: every line must have STATUS, one line per inventory package.
@@ -105,6 +163,8 @@ if grep -q "$(printf 'GHSA-jfh8-c2jp-5v3q\tCVE-2021-44228\tCritical\tghsa\t')" "
   pass "osv-lookup.sh: writes lookup.tsv and advisories.tsv"
 else
   fail "osv-lookup.sh: advisories.tsv is missing Log4Shell as Critical"
+fi
+
 fi
 
 # --- osv-summary.sh ---------------------------------------------------------------------------

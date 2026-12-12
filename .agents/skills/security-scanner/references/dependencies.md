@@ -17,37 +17,14 @@ Before looking up any vulnerabilities, build one complete inventory of every dep
 
 ### Public or Private
 
-Every package goes through the vulnerability lookup, public or private. Record which it is anyway, because private packages need the dependency-confusion check below and their lookup results mean something different.
-
-Decide by whether the package is published on the public registry, not by which feed served it. Company feeds (Artifactory, Azure Artifacts, Nexus, GitHub Packages) usually proxy the public registry, so most packages installed through them are public.
+Resolve all direct and transitive dependencies first. Always retain public dependencies of private packages. Classify each coordinate independently using local provenance, trusted package metadata or an organization allowlist. A proxy can serve both public and private packages. A name match alone does not establish provenance. Mark uncertain or conflicting origins `unknown` and report unresolved subtrees. Never probe a public registry to classify a name. Apply these rules to SBOMs, images, actions and both sides of commit comparisons.
 
 * **Public:** any package published on the ecosystem's public registry (npmjs.com, nuget.org, PyPI, Maven Central, crates.io, rubygems.org, Packagist, proxy.golang.org), including ones installed through a proxy or mirror.
 * **Private:** packages in a scope or namespace that only the company publishes (for example an npm scope mapped to a private registry in `.npmrc`, or a Go module path matching `GOPRIVATE`), workspace and path dependencies, `git` dependencies, and packages from a registry that hosts only internal packages.
 
-A private package with no OSV results has "no public advisories", not "no known vulnerabilities": public databases rarely cover code that was never published.
-
 ### Dependency Confusion
 
-A private package is at risk when a build could install a public package with the same name instead of the internal one. For each private package from npm, PyPI, NuGet, RubyGems, crates.io, or Packagist, check whether the name exists on the public registry:
-
-| Ecosystem | Public registry check (HTTP 404 means the name is unclaimed) |
-| --- | --- |
-| npm | `https://registry.npmjs.org/<name>` (scoped: `https://registry.npmjs.org/@scope%2Fname`) |
-| PyPI | `https://pypi.org/pypi/<name>/json` |
-| NuGet | `https://api.nuget.org/v3-flatcontainer/<lowercase id>/index.json` |
-| RubyGems | `https://rubygems.org/api/v1/gems/<name>.json` |
-| crates.io | `https://crates.io/api/v1/crates/<name>` (send a `User-Agent` header) |
-| Packagist | `https://repo.packagist.org/p2/<vendor>/<package>.json` |
-
-Use `Invoke-WebRequest -Method Head` in PowerShell or `curl -s -o /dev/null -w '%{http_code}'` in Bash. Skip Maven (group IDs on Maven Central require proof of domain ownership), Go (module paths are URLs), and workspace or path packages that are never resolved from a registry.
-
-Then decide whether the build could pick the public package, and report:
-
-* **Name exists publicly and the package there is not the company's:** potential issue, High. Someone else owns the name, and any resolver that checks the public registry may install their code. Say who publishes it if the registry shows it.
-* **Name unclaimed, and the build could fall back to the public registry** (an unscoped name served through a proxy that merges public and internal packages, a `pip --extra-index-url`, a NuGet config without package source mapping, or a Bundler `source` block missing): potential issue, Medium. Anyone can publish that name and have it installed. Recommend claiming the name with a placeholder package, a scope the company owns, or package source mapping.
-* **Scoped or mapped so it can only come from the private registry** (an npm scope mapped in `.npmrc` to a scope the company also owns on npmjs.com, NuGet package source mapping, a Composer repository with `canonical: true`): not a finding. Note it in Coverage.
-
-Map these findings with the "Dependency confusion" row in `references/mappings.md`.
+Check local registry configuration, scope restrictions and source mapping for private packages. Report potential fallback to a public source with supporting configuration evidence. Never query a public registry for a private or unknown name. Record unverified ownership in Coverage. Map issues using the dependency confusion entry in `references/mappings.md`.
 
 ## Review Notes
 
@@ -55,19 +32,7 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
-Check the finished inventory for known vulnerabilities using the public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed. If an audit reports an advisory that the database lookup missed, check it the same way as any other match before reporting it.
-
-Run each audit against the project's configured registry first. If the project installs from a private registry and the audit fails or returns no audit data (many private registries do not support audit requests), run it again against the public source:
-
-| Tool | Audit against the public source |
-| --- | --- |
-| npm | `npm audit --registry=https://registry.npmjs.org/` |
-| pnpm | `pnpm audit --registry=https://registry.npmjs.org/` |
-| yarn (v2+) | `YARN_NPM_AUDIT_REGISTRY=https://registry.npmjs.org yarn npm audit` (Bash) or `$env:YARN_NPM_AUDIT_REGISTRY = 'https://registry.npmjs.org'; yarn npm audit` (PowerShell) |
-| .NET | `dotnet list package --vulnerable --include-transitive --source https://api.nuget.org/v3/index.json` |
-| Composer | `composer audit` uses packagist.org advisories unless the project disables packagist.org; if it does, record the audit as skipped |
-
-Private packages usually get no results from the public source, which is expected. Do not edit the project's registry configuration files to do this; use the command-line options above. Record in Coverage which source each audit used.
+Apply the lookup mode in `references/cve-databases.md` to every command below. Prefer local lockfiles and cached dependency graphs. Skip any command that could contact an unapproved source, including automatic restores, registry fallbacks or metadata requests. Run optional built-in audits only in public mode when the entire transmitted inventory is confirmed public and the destination and payload are known. Otherwise skip and record why. Never retry against a public registry with a mixed inventory.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 
@@ -254,18 +219,18 @@ Third-party actions referenced by workflows are dependencies too, and OSV has ad
 
 An SBOM (software bill of materials) lists the packages in a built application or image. Look for `bom.json`, `*.cdx.json`, `*.cdx.xml`, `*.spdx.json`, and `sbom*.json` in the repository or its build output. When one exists for a deployed artifact, use it as the inventory for that artifact: it often includes packages that lockfiles do not show, such as OS packages and compiled-in libraries.
 
-Both CycloneDX and SPDX identify packages by package URL (purl), for example `pkg:npm/lodash@4.17.20`. Extract every purl, in either JSON or XML:
+Both CycloneDX and SPDX identify packages by package URL (purl), for example `pkg:npm/lodash@4.17.20`. Extract purls locally to scratch storage, strip qualifiers and subpaths, and classify each before lookup. Never display raw matches.
 
 ```powershell
 Select-String -LiteralPath <sbom> -Pattern 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' -AllMatches |
-  ForEach-Object { $_.Matches.Value } | Sort-Object -Unique
+  ForEach-Object { $_.Matches.Value } | Sort-Object -Unique | Set-Content -LiteralPath <scratch-file>
 ```
 
 ```bash
-grep -oE 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' <sbom> | sort -u
+grep -oE 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' <sbom> | sort -u > <scratch-file>
 ```
 
-* Put each purl on its own line in the inventory file for the lookup scripts; they accept purls directly and remove qualifiers (`?arch=...`) and subpaths, because OSV finds nothing when those are present.
+* Put each purl and its tab-separated visibility on its own line in the inventory file for the lookup scripts; they accept purls directly and remove qualifiers (`?arch=...`) and subpaths, because OSV finds nothing when those are present.
 * OSV matches purls for npm, PyPI, Maven, NuGet, Go (`pkg:golang`), Cargo, RubyGems (`pkg:gem`), Composer, Debian (`pkg:deb`), and Red Hat (`pkg:rpm/redhat`).
 * OSV does not match `pkg:apk` (Alpine) or `pkg:github` (GitHub Actions) purls, and returns nothing rather than an error. Convert those to ecosystem lines (`Alpine:v3.19`, `GitHub Actions`), using the OSV Ecosystem Names table in `references/cve-databases.md`. Treat any other purl type that returns nothing as not checked, and say so in Coverage.
 * Purls without a version (`pkg:npm/lodash`) cannot be matched; record them as unresolved.
@@ -275,7 +240,7 @@ grep -oE 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' <sbom> | sort -u
 When reviewing a commit range (see Reviewing a Commit Range in `SKILL.md`), compare dependencies between the two commits instead of reporting the whole inventory.
 
 1. List the dependency files changed in the range: `git diff --name-only <base>...<head>`, keeping lockfiles, manifests, SBOMs, Dockerfiles, and workflow files.
-2. Read each one at both commits without checking anything out: `git show <base>:<path>` and `git show <head>:<path>`. Build the inventory from the lockfile text directly (the toolchain commands above read the working tree, not an old commit).
+2. Parse each locally without displaying content. For inspection pipe each complete file through Redacted View. Use `git show <base>:<path>` and `git show <head>:<path>`. Build the inventory from the lockfile text directly (the toolchain commands above read the working tree, not an old commit).
 3. Compare the two inventories by ecosystem and name: **added** (only at head), **changed** (version differs), and **removed** (only at base).
 4. Look up added and changed packages at their head versions, and changed packages at their base versions too.
 

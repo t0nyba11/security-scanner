@@ -9,6 +9,7 @@ The lookup tests query api.osv.dev with the public packages in tests/fixtures/in
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
 #>
+param([switch]$Offline)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -72,7 +73,16 @@ try {
   Push-Location $tree
   try {
     . ([scriptblock]::Create($walkCode))
+    $example = Join-Path $tree 'src/a.cs'
+    Set-Content -LiteralPath $example -Value 'client.Connect("Hunter2pw");'
     $repoFiles = @(Get-RepoFiles)
+    $first = [Array]::FindIndex([string[]]$skillDoc, [Predicate[string]] { param($l) $l -like "Find-RepoFiles '*.cs',*" })
+    $search = ($skillDoc[$first..($first+2)] -join [Environment]::NewLine).Replace('PATTERN','Connect')
+    $location = & ([scriptblock]::Create($search))
+    $context = Show-Redacted $example 1
+    if ($location -eq ($example + ":1") -and $context -like '*REDACTED*' -and $context -notlike '*Hunter2pw*') {
+      Write-Pass 'ordinary source search shows only location and redacted context'
+    } else { Write-Fail 'ordinary source search' }
     $relative = { param($files) @($files | ForEach-Object { $_.FullName.Substring($tree.Length + 1).Replace('\', '/') } | Sort-Object) }
     $cs = & $relative (Find-RepoFiles '*.cs')
     $json = & $relative (Find-RepoFiles 'appsettings*.json')
@@ -142,34 +152,81 @@ try {
     else { Write-Fail "osv-lookup.ps1: $Name lists '$ids', expected $Want" }
   }
 
-  $run1 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv') -BatchSize 2)
-  Test-Statuses 'osv-lookup.ps1 (batches of 2)' 'ok' $run1
-  Test-Ids $run1 'lodash' 'GHSA-35jh-r3h4-6jhm'
-  Test-Ids $run1 'Newtonsoft.Json' 'GHSA-5crp-9r3c-p9vr'
-  Test-Ids $run1 'security-scanner-test-no-such-package' '-'
-  Test-Ids $run1 'actions/download-artifact' 'GHSA-cxww-7g56-2vh6'
-  Test-Ids $run1 'pkg:npm/lodash@4.17.20' 'GHSA-35jh-r3h4-6jhm'
-  Test-Ids $run1 'pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1' 'GHSA-jfh8-c2jp-5v3q'
+  # Scope the mock to this function. No mixed inventory reaches the network.
+  function Test-MockLookup([string]$Scenario, [hashtable]$Options = @{}) {
+    $requests = New-Object System.Collections.ArrayList
+    function Invoke-WebRequest {
+      param($Uri, $Body, [switch]$UseBasicParsing, $Method, $ContentType, $TimeoutSec, $MaximumRedirection)
+      $payload = [Text.Encoding]::UTF8.GetString($Body)
+      [void]$requests.Add("$Uri $payload")
+      $json = if ($Scenario -eq 'mirror') { '{"results":[{},{}]}' }
+        elseif ($Scenario -eq 'malformed') { '{"results":[{]}' }
+        elseif ($Uri -like '*/querybatch') { Get-Content (Join-Path $fixtures 'batch.json') -Raw }
+        elseif (($payload | ConvertFrom-Json).page_token -ne 'page2=' -or $Scenario -eq 'loop') { Get-Content (Join-Path $fixtures 'first.json') -Raw }
+        elseif ($Scenario -eq 'interrupted') { throw 'Interrupted request' }
+        else { Get-Content (Join-Path $fixtures 'last.json') -Raw }
+      [pscustomobject]@{StatusCode=200; RawContentStream=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))}
+    }
+    function Start-Sleep($Seconds) {}
+    $dest = Join-Path $tmp $Scenario
+    $rows = ConvertFrom-LookupOutput (& $lookupScript -Inventory (Join-Path $fixtures 'mixed.tsv') -OutDir $dest @Options -WarningAction SilentlyContinue)
+    $summary = @(Get-Content (Join-Path $dest 'advisories.tsv'))
+    $sent = $requests -join ' '
+    $statuses = $rows.Status -join ','
+    $ok = switch ($Scenario) {
+      'complete' {
+        $sent -notmatch 'internal-parent|legacy|unknown' -and $sent -match 'lodash' -and
+          $statuses -eq 'skipped,ok,skipped,skipped' -and $rows[1].Ids -eq 'TEST-A,TEST-B' -and
+          $summary.Count -eq 3 -and $summary[2] -match 'CVE-2000-1234'
+      }
+      'mirror' {
+        $requests.Count -eq 1 -and $sent -like 'https://mirror.example.org/v1/querybatch *internal-parent*' -and
+          $sent -notmatch 'legacy|unknown' -and $statuses -eq 'ok,ok,skipped,skipped'
+      }
+      'offline' { $requests.Count -eq 0 -and $statuses -eq 'skipped,skipped,skipped,skipped' }
+      'malformed' { $rows[1].Status -eq 'failed' }
+      default { $rows[1].Status -eq 'partial' -and $rows[1].Ids -eq 'TEST-A' -and $summary[1] -match 'TEST-A' }
+    }
+    if ($ok) { Write-Pass "mock lookup $Scenario" } else { Write-Fail "mock lookup $Scenario ($statuses)" }
+  }
+  Test-MockLookup complete
+  Test-MockLookup mirror @{Mode='private'; InternalUrl='https://mirror.example.org'}
+  Test-MockLookup offline @{Mode='offline'}
+  Test-MockLookup interrupted
+  Test-MockLookup loop
+  Test-MockLookup malformed
 
-  # Packages with advisories have a details file with the full advisories; the others have none.
-  $details = ($run1 | Where-Object { $_.Name -eq 'lodash' }).File
-  $clean = ($run1 | Where-Object { $_.Name -eq '@types/node' }).File
-  if ((Test-Path -LiteralPath $details) -and (Select-String -LiteralPath $details -Pattern '"affected"' -Quiet) -and $clean -eq '-') {
-    Write-Pass 'osv-lookup.ps1: saves full details only for packages with advisories'
-  } else { Write-Fail "osv-lookup.ps1: details file for lodash '$details', for @types/node '$clean'" }
+  if (-not $Offline) {
+    $run1 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv') -BatchSize 2)
+    Test-Statuses 'osv-lookup.ps1 (batches of 2)' 'ok' $run1
+    Test-Ids $run1 'lodash' 'GHSA-35jh-r3h4-6jhm'
+    Test-Ids $run1 'Newtonsoft.Json' 'GHSA-5crp-9r3c-p9vr'
+    Test-Ids $run1 'security-scanner-test-no-such-package' '-'
+    Test-Ids $run1 'actions/download-artifact' 'GHSA-cxww-7g56-2vh6'
+    Test-Ids $run1 'pkg:npm/lodash@4.17.20' 'GHSA-35jh-r3h4-6jhm'
+    Test-Ids $run1 'pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1' 'GHSA-jfh8-c2jp-5v3q'
 
-  $env:OSV_API_URL = 'http://127.0.0.1:9'
-  try {
-    $run2 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv-down') -WarningAction SilentlyContinue)
-  } finally { Remove-Item Env:OSV_API_URL }
-  Test-Statuses 'osv-lookup.ps1 with OSV unreachable' 'failed' $run2
+    # Packages with advisories have a details file with the full advisories; the others have none.
+    $details = ($run1 | Where-Object { $_.Name -eq 'lodash' }).File
+    $clean = ($run1 | Where-Object { $_.Name -eq '@types/node' }).File
+    if ((Test-Path -LiteralPath $details) -and (Select-String -LiteralPath $details -Pattern '"affected"' -Quiet) -and $clean -eq '-') {
+      Write-Pass 'osv-lookup.ps1: saves full details only for packages with advisories'
+    } else { Write-Fail "osv-lookup.ps1: details file for lodash '$details', for @types/node '$clean'" }
 
-  # The lookup wrote a compact summary with severity and fixed versions.
-  $summaryFile = Join-Path $tmp 'osv/advisories.tsv'
-  $log4shell = (Test-Path -LiteralPath $summaryFile) -and
-    @(Get-Content -LiteralPath $summaryFile | Where-Object { $_ -like "*`tGHSA-jfh8-c2jp-5v3q`tCVE-2021-44228`tCritical`tghsa`t*" }).Count
-  if ($log4shell -and (Test-Path -LiteralPath (Join-Path $tmp 'osv/lookup.tsv'))) { Write-Pass 'osv-lookup.ps1: writes lookup.tsv and advisories.tsv' }
-  else { Write-Fail 'osv-lookup.ps1: advisories.tsv is missing Log4Shell as Critical' }
+    $env:OSV_API_URL = 'http://127.0.0.1:9'
+    try {
+      $run2 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv-down') -WarningAction SilentlyContinue)
+    } finally { Remove-Item Env:OSV_API_URL }
+    Test-Statuses 'osv-lookup.ps1 with OSV unreachable' 'failed' $run2
+
+    # The lookup wrote a compact summary with severity and fixed versions.
+    $summaryFile = Join-Path $tmp 'osv/advisories.tsv'
+    $log4shell = (Test-Path -LiteralPath $summaryFile) -and
+      @(Get-Content -LiteralPath $summaryFile | Where-Object { $_ -like "*`tGHSA-jfh8-c2jp-5v3q`tCVE-2021-44228`tCritical`tghsa`t*" }).Count
+    if ($log4shell -and (Test-Path -LiteralPath (Join-Path $tmp 'osv/lookup.tsv'))) { Write-Pass 'osv-lookup.ps1: writes lookup.tsv and advisories.tsv' }
+    else { Write-Fail 'osv-lookup.ps1: advisories.tsv is missing Log4Shell as Critical' }
+
+  }
 
   # --- osv-summary.ps1 ------------------------------------------------------------------------
 

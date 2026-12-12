@@ -15,3 +15,6 @@ steps:
 <add key="DbPassword" value="Hunter2pw"/>
 psql postgres://bob:Hunter2pw@db.example.com/app
 connect("Server=db;Password=Hunter2pw")
+// api_key=Hunter2pw
+client.Connect(`Hunter2pw`);
+// Bearer Hunter2pw

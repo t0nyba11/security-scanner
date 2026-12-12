@@ -2,12 +2,12 @@
 
 An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, and infrastructure-as-code (IaC) in a git repository and its history. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
 
-The skill is a set of instructions for an AI coding agent, plus small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, builds a full dependency inventory, and looks it up in public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. Nothing is cached, so every review uses current advisory data.
+The skill is a set of instructions for an AI coding agent, plus small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, builds a full dependency inventory, and by default checks confirmed public packages in public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. Online reviews fetch fresh advisory data.
 
 ## What it does
 
 - **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP.
-- **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Matches are viewed only through a redaction filter, which keeps secret values out of the agent's context.
+- **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. All repository searches return locations only. Source context is viewed through a redaction filter, which keeps secret values out of the agent's context.
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, GitHub Actions, and SBOMs (CycloneDX and SPDX), plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Helm, Terraform, ARM/Bicep, and CloudFormation: running as root, privileged workloads, resources open to the internet, wildcard permissions, disabled encryption or TLS, and unpinned images.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
@@ -24,6 +24,7 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
 ├── scripts/                    # OSV lookups (PowerShell and Bash, OS tools only)
 │   ├── osv-lookup.ps1          # Batch lookup; saves full advisories and a compact summary
 │   ├── osv-lookup.sh
+│   ├── osv-response.awk        # Parse OSV batch and detail pages for Bash
 │   ├── osv-summary.ps1         # One line per advisory: CVEs, severity, fixed versions
 │   └── osv-summary.sh
 └── references/                 # Loaded only when the review scope needs them
@@ -125,7 +126,7 @@ Supported platforms are Windows and Linux. macOS is not supported. The skill use
 - **Required:**
   - Windows: PowerShell 5.1 or 7. The lookup script runs with `-ExecutionPolicy Bypass`; if Group Policy blocks scripts, the agent makes the API calls directly instead.
   - Linux: `bash`, `curl`, and the GNU versions of `grep`, `sed`, `awk`, and coreutils.
-  - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
+  - For online lookups, outbound HTTPS access to the selected advisory source. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
   - `git`, for commit range reviews and for checking git history for secrets. Without it, neither is done.
   - The project's package manager (`dotnet`, `npm`, `pnpm`, `yarn`, `mvn`, `gradle`, `pip`, `poetry`, `uv`, `go`, `composer`, `bundle`, `cargo`), to resolve exact dependency versions. Without one, the agent reads lockfiles directly. Built-in audits (`npm audit`, `yarn npm audit`, `pnpm audit`, `composer audit`, `dotnet list package --vulnerable`) are used as an optional cross-check.
@@ -134,9 +135,17 @@ Supported platforms are Windows and Linux. macOS is not supported. The skill use
 
 ## Data sent to public databases
 
-Only package coordinates (ecosystem, name, version) and advisory IDs are sent; source code, file paths, and other repository content are not. Every package is looked up, including private packages (those not published on a public registry). Private package names are also checked against the public registry for dependency confusion: whether the name is unclaimed or owned by someone else.
+Build the complete dependency graph first. Public dependencies of private packages remain eligible for CVE checks. Classification uses local evidence and applies to each package independently.
 
-The optional built-in audits (`npm audit`, `yarn npm audit`, `pnpm audit`, `composer audit`) send the project's full package list to the configured registry, falling back to the public registry when a private one cannot answer audit requests. If outbound network calls are not allowed, the lookups are skipped and the report says dependencies were not checked.
+| Mode | Lookup destination |
+| --- | --- |
+| Public (default) | Only confirmed public coordinates and advisory IDs go to public services. Skip whole-project audits if any dependencies are private or unclassified. |
+| Private | Send public and private coordinates only to a trusted internal OSV mirror that includes public advisories. No public fallback. |
+| Offline | Inventory and review locally without network requests. |
+
+For direct script users, **the inventory format has changed**. Use `ecosystem<TAB>name<TAB>version<TAB>visibility` or `purl<TAB>visibility`. Use lowercase `public`, `private` or `unknown`. Unknown and legacy unlabeled entries are skipped. Reports distinguish skipped, failed and incomplete lookups from completed checks.
+
+Select `-Mode offline` or `-Mode private -InternalUrl https://mirror.example.org` in PowerShell, or `--mode offline` or `--mode private --internal-url https://mirror.example.org` in Bash. Supply your own trusted mirror URL. Public mode requires no flags.
 
 ## Sensitive data in reports
 
@@ -168,9 +177,11 @@ bash tests/run-tests.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
 ```
 
+For offline tests, append `--offline` in Bash or `-Offline` in PowerShell. Both suites simulate mixed package visibility, pagination, malformed responses and interrupted requests without sending the mixed inventory to a live service.
+
 ## Limitations
 
-- Known-vulnerability checks need a known resolved version. Vendored code and binaries are not checked. Private packages are checked, but public databases rarely have advisories for them.
+- Known-vulnerability checks need a known resolved version. Vendored code and binaries are not checked. Private packages require a configured internal mirror.
 - OS packages in RHEL-based images (UBI, Rocky, Alma) are not checked unless you approve running `rpm -qa` inside the image.
 - There is no static analysis tool. Code review relies on pattern searches and manual tracing, so it can miss issues a dedicated SAST tool would find. Whether a vulnerable function is used is judged by searching the code, not by full reachability analysis.
 - Dependency results need the public databases to be reachable. A package whose lookup fails is listed as not checked.
