@@ -159,7 +159,8 @@ try {
       param($Uri, $Body, [switch]$UseBasicParsing, $Method, $ContentType, $TimeoutSec, $MaximumRedirection)
       $payload = [Text.Encoding]::UTF8.GetString($Body)
       [void]$requests.Add("$Uri $payload")
-      $json = if ($Scenario -eq 'mirror') { '{"results":[{},{}]}' }
+      $json = if ($Scenario -eq 'mirror') { '{"results":[{},{},{}]}' }
+        elseif ($Scenario -eq 'all' -and $Uri -like '*/querybatch') { '{"results":[{"vulns":[{"id":"TEST-A"}]},{},{"vulns":[{"id":"TEST-A"}]}]}' }
         elseif ($Scenario -eq 'malformed') { '{"results":[{]}' }
         elseif ($Uri -like '*/querybatch') { Get-Content (Join-Path $fixtures 'batch.json') -Raw }
         elseif (($payload | ConvertFrom-Json).page_token -ne 'page2=' -or $Scenario -eq 'loop') { Get-Content (Join-Path $fixtures 'first.json') -Raw }
@@ -179,9 +180,14 @@ try {
           $statuses -eq 'skipped,ok,skipped,skipped' -and $rows[1].Ids -eq 'TEST-A,TEST-B' -and
           $summary.Count -eq 3 -and $summary[2] -match 'CVE-2000-1234'
       }
-      'mirror' {
-        $requests.Count -eq 1 -and $sent -like 'https://mirror.example.org/v1/querybatch *internal-parent*' -and
-          $sent -notmatch 'legacy|unknown' -and $statuses -eq 'ok,ok,skipped,skipped'
+      { $_ -in 'mirror','all' } {
+        $endpoint = if ($Scenario -eq 'mirror') { 'https://mirror.example.org' } else { 'https://api.osv.dev' }
+        $expectedRequests = if ($Scenario -eq 'mirror') { 1 } else { 5 }
+        $matched = @($summary | Where-Object { $_ -match 'CVE-2000-1234' })
+        $requests.Count -eq $expectedRequests -and $sent.StartsWith("$endpoint/v1/querybatch ") -and
+          ($Scenario -eq 'mirror' -or ($matched.Count -eq 2 -and $matched[0] -match 'internal-parent' -and $matched[1] -match 'unknown')) -and
+          $sent -match 'internal-parent' -and $sent -match 'lodash' -and $sent -match 'pkg:npm/unknown@1' -and
+          $sent -notmatch 'legacy' -and $statuses -eq 'ok,ok,skipped,ok'
       }
       'offline' { $requests.Count -eq 0 -and $statuses -eq 'skipped,skipped,skipped,skipped' }
       'malformed' { $rows[1].Status -eq 'failed' }
@@ -190,6 +196,7 @@ try {
     if ($ok) { Write-Pass "mock lookup $Scenario" } else { Write-Fail "mock lookup $Scenario ($statuses)" }
   }
   Test-MockLookup complete
+  Test-MockLookup all @{Mode='all'}
   Test-MockLookup mirror @{Mode='private'; InternalUrl='https://mirror.example.org'}
   Test-MockLookup offline @{Mode='offline'}
   Test-MockLookup interrupted

@@ -1,6 +1,6 @@
 ---
 name: security-scanner
-description: Use when performing evidence-based security analysis of source code, dependencies, containers, infrastructure-as-code, secrets, or git history of a repository, and when producing developer-focused remediation guidance with severity, confidence, affected files, evidence, risk explanation, and recommended fixes.
+description: Default to a full scan and report when invoked without a narrower scope. Use when performing evidence-based security analysis of source code, dependencies, containers, infrastructure-as-code, secrets, or git history of a repository, and when producing developer-focused remediation guidance with severity, confidence, affected files, evidence, risk explanation, and recommended fixes.
 disable-model-invocation: true
 ---
 
@@ -10,16 +10,18 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 
 ## Workflow
 
-1. Set the scope and start the coverage matrix below before running checks. Treat `$security-scanner run full scan and generate report`, "full scan" and "full review" as requests for every applicable check across all projects in the target, including working-tree and Git history secret checks. Load every reference under Review Areas for a full scan. Compare commits only when a range is requested. Honor explicit scope limits.
+1. **Default to a full scan and written report.** A bare `$security-scanner` or `/security-scanner` means `$security-scanner run full scan and generate report`. A format, destination or lookup mode alone does not narrow the review. Cover every applicable area across all projects, including working-tree and Git history checks. Read every reference under Review Areas for a full scan. Narrow scope only when explicitly requested. Compare commits only for a requested range. Start the coverage matrix before running checks.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
 3. Gather evidence from the repository first. Use the OS-native search commands under Repository Search for discovery, then inspect the relevant code/configuration paths directly.
-4. Build the full dependency inventory first (`references/dependencies.md`), then apply the lookup mode in `references/cve-databases.md` to each resolved package independently. Public mode checks only confirmed public coordinates against the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, using the OS's built-in HTTP client. Use the bundled `scripts/osv-lookup.ps1` or `scripts/osv-lookup.sh` for the OSV package lookups. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
+4. Build the full dependency inventory (`references/dependencies.md`). For each resolved direct and transitive package perform the lookup in `references/cve-databases.md`. Explicitly pass **`-Mode all`** to `scripts/osv-lookup.ps1` or **`--mode all`** to `scripts/osv-lookup.sh` by default. This sends public, private and unknown package coordinates to OSV.dev. Honor a configured internal mirror, explicit mode or network restriction first. Inventory alone never completes this step. Do not install scanners.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
 6. Complete the mandatory checklist before finalizing the report. Separate confirmed findings from potential issues and coverage gaps.
 
 ## Mandatory completion checklist
 
-Use this checklist on every run. Update the matrix as work proceeds. A blocked check must not stop independent checks.
+Start every applicable check as pending in scratch notes. Record attempts, evidence, outcomes and fallbacks as work proceeds. A blocked check must not stop independent checks.
+
+**Before finalizing**, revisit every pending, Partial and Not run check. Perform any feasible outstanding work now. File counts, reference headings, inventory exports and recommendations to check later cannot substitute for an attempt. Filename checks alone do not cover Git history content. A blocker in one project does not excuse another. Resolve all pending rows using the decision rules below. Never downgrade a full scan to an inventory review. If interrupted, issue an explicitly incomplete report.
 
 - [ ] Record the target, revision or range, working-tree scope, lookup mode, projects, languages, manifests, deployment artifacts and exclusions. Test redaction and run secret searches before inspecting content.
 - [ ] Expand each applicable matrix row into the checks in its reference. Track each project, ecosystem and artifact separately when coverage differs. Run every applicable check, including manual validation of leads. A sample or a successful search alone cannot establish complete coverage.
@@ -57,7 +59,27 @@ Use exactly one status per row. Give a specific reason for **every status other 
 * **Not applicable** requires evidence that the target or prerequisite is absent, such as no Dockerfiles or no matched advisories requiring enrichment. Missing tools, inaccessible files and failed requests are coverage gaps.
 * **Out of scope** requires a specific user scope limit or an unrequested commit comparison. Never silently narrow a full scan.
 
-If any in-scope row is Partial or Not run, label the executive summary **Coverage incomplete** and list the gaps. Otherwise state **Coverage complete for the requested scope**. Never claim a full scan for a focused review. Limit any statement of no findings to the checks actually completed.
+### Final coverage decision
+
+For each gap, give a reason code, concrete evidence, the attempt and fallback or why no attempt was permitted, and a next step. Distinguish observed failures from work that could not start. "Inventory only" and "internal review needed" do not explain a blocker.
+
+| Code | Required explanation |
+| --- | --- |
+| TECHNICAL | Observed tool, service or network failure |
+| INPUT | Missing artifact, history or data |
+| PRIVACY | Specific restriction on data sharing or network access |
+| CAPABILITY | Specific limitation on what the agent can do |
+| DEPENDENCY | Blocked prerequisite and its matrix row |
+| INTERRUPTED | Actual interruption and remaining work |
+| SCOPE | Explicit user limit or unrequested comparison |
+| ABSENT | Inventory evidence that the check does not apply |
+
+Include these results in the executive summary and final response, even with zero findings.
+
+* **Status and scope.** State full, focused or range review. Use **Coverage incomplete** for any Partial, Not run or unaccounted work. List blockers. Otherwise use **Coverage complete for the requested scope**.
+* **Review areas.** Count each of the 15 baseline rows once. Roll mixed outcomes up to Partial. Show all five status counts and verify they sum to 15. Applicable = Complete + Partial + Not run.
+* **Advisory coverage.** Give the mode, destination, distinct resolved versions, successful checks and percentage. Divide successful checks by all distinct resolved coordinates, including skipped and failed versions. Use N/A for an empty denominator. Report unresolved items separately. Reconcile each coordinate against `lookup.tsv` or equivalent evidence. If eligible versions exist and none succeeded, state **No advisory checks completed** with the actual blocker. Never infer zero CVEs from missing results.
+* **CVE results.** Give the distinct matched CVE count and separate confirmed applicability from unverified matches. Include identifiers, packages, versions, severity and available fixes in the report. Retain advisories without CVE aliases under their original IDs. Limit conclusions to completed checks.
 
 ## Cross-Platform Execution
 
@@ -175,7 +197,7 @@ Reports and chat output are shared more widely than the repository. Do not let t
 * Never copy personal data (names, email addresses, government IDs, financial or health data, and similar) from code, fixtures, logs, databases, or data files. Describe the field instead, for example "SSN column written to the application log in plaintext".
 * Read data files and logs only as far as needed to confirm a finding.
 * When quoting code as evidence, replace any embedded secret or personal data with a placeholder such as `<REDACTED>`.
-* Apply lookup mode to every outbound operation including manual fallbacks, registry checks and audits. Default to public mode. Never send private or unknown coordinates to public services. Private mode uses only an explicitly trusted internal OSV mirror. Offline mode forbids network requests. Never prune transitive dependencies because a parent is private. Report skipped, unresolved, partial and failed checks in Coverage.
+* State the selected mode, destination and data sent before lookups. Apply mode restrictions to all operations including manual fallbacks, registry checks and audits. Send only package coordinates and advisory IDs. Never send credentials, source, file contents or registry URLs. Never prune transitive dependencies because a parent is private. Offline mode forbids network requests.
 
 * Never execute a container image under review. Read its files with `docker create` and `docker cp` as described in `references/dependencies.md`.
 
@@ -246,7 +268,7 @@ Suggested Validation:
 Report dependency advisories grouped by the fix, not one block per advisory. One upgrade often fixes several advisories, and a block per advisory buries the few that matter.
 
 * Give a full finding block (format above) only to an advisory confirmed to apply: the resolved version is in the affected range, the package ships in a runtime or deployed artifact, and the vulnerable function or feature is reachable. Put the upgrade that fixes it in Potential Remediation.
-* List every other matched advisory in one Dependency Upgrades table, with one row per package upgrade:
+* For uncertain package identity, report candidate IDs under Potential issues with the reason for uncertainty. Do not recommend an upgrade based only on a public namesake. List remaining matched advisories in one Dependency Upgrades table, with one row per package upgrade:
 
 ```markdown
 ## Dependency Upgrades

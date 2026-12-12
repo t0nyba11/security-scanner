@@ -14,9 +14,10 @@ instead be a single package URL with its version, such as pkg:npm/lodash@4.17.20
 subpaths (anything from ? or #) are removed, because OSV finds nothing when they are present.
 Blank lines and lines starting with # are skipped.
 
-For purls use purl<TAB>visibility. Public mode sends only public rows. Private mode
-uses a trusted internal OSV mirror for public and private rows. Offline skips all rows.
-Unclassified rows are always skipped.
+For purls use purl<TAB>visibility. Public (standalone default) sends only public rows.
+-Mode all sends public, private and unknown coordinates to OSV.dev. Private mode
+sends those same rows only to a trusted internal OSV mirror. Offline skips all rows.
+Missing or invalid visibility is skipped in every mode.
 
 Eligible packages are sent to OSV /v1/querybatch, up to -BatchSize per request. Packages with advisories
 are then fetched one by one from /v1/query, and each full response is saved in -OutDir. Requests
@@ -40,7 +41,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Inventory,
   [Parameter(Mandatory = $true)][string]$OutDir,
   [int]$BatchSize = 1000,
-  [ValidateSet('public','private','offline')][string]$Mode = 'public',
+  [ValidateSet('all','public','private','offline')][string]$Mode = 'public',
   [string]$InternalUrl
 )
 
@@ -50,6 +51,10 @@ if ($BatchSize -lt 1 -or $BatchSize -gt 1000) { throw 'BatchSize must be between
 # OSV_API_URL is only for tests, to simulate an unreachable server.
 $api = if ($env:OSV_API_URL) { $env:OSV_API_URL.TrimEnd('/') } else { 'https://api.osv.dev' }
 
+if ($Mode -eq 'all') {
+  if ($InternalUrl) { throw 'Use -Mode private with -InternalUrl.' }
+  $api = 'https://api.osv.dev'
+}
 if ($Mode -eq 'private') {
   if ($InternalUrl -notmatch '^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._/-]*)?$' -or
       ([uri]$InternalUrl).Host.TrimEnd('.') -eq 'api.osv.dev') { throw 'Private mode requires a trusted internal HTTPS OSV endpoint.' }
@@ -112,13 +117,14 @@ foreach ($line in [IO.File]::ReadAllLines((Resolve-Path $Inventory).Path, $utf8)
   $eco = $cols[0].Trim()
   $name = if ($cols.Count -gt 1) { $cols[1].Trim() } else { '' }
   $ver = if ($cols.Count -gt 2) { $cols[2].Trim() } else { '' }
-  $visibility = if ($cols.Count -eq 4) { $cols[3] } else { 'unknown' }
+  $visibility = if ($cols.Count -eq 4) { $cols[3] } else { '' }
   if ($eco -like 'pkg:*') {
-    $visibility = if ($cols.Count -eq 2) { $cols[1] } else { 'unknown' }
+    $visibility = if ($cols.Count -eq 2) { $cols[1] } else { '' }
     $name = ($eco -split '[?#]')[0]; $eco = 'purl'; $ver = ''
   }
   if (-not $eco -or -not $name) { Write-Warning 'Skipping malformed inventory row'; continue }
-  $eligible = $Mode -ne 'offline' -and ($visibility -ceq 'public' -or ($Mode -eq 'private' -and $visibility -ceq 'private'))
+  $eligible = $Mode -ne 'offline' -and $visibility -cin @('public','private','unknown') -and
+    ($Mode -ne 'public' -or $visibility -ceq 'public')
   [void]$entries.Add([pscustomobject]@{
     Eco = $eco; Name = $name; Ver = $ver; Index = $entries.Count + 1
     Status = if ($eligible) { 'failed' } else { 'skipped' }; Ids = '-'; File = '-'

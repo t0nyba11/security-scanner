@@ -17,7 +17,7 @@ Before looking up any vulnerabilities, build one complete inventory of every dep
 
 ### Public or Private
 
-Resolve all direct and transitive dependencies first. Always retain public dependencies of private packages. Classify each coordinate independently using local provenance, trusted package metadata or an organization allowlist. A proxy can serve both public and private packages. A name match alone does not establish provenance. Mark uncertain or conflicting origins `unknown` and report unresolved subtrees. Never probe a public registry to classify a name. Apply these rules to SBOMs, images, actions and both sides of commit comparisons.
+Resolve all direct and transitive dependencies first. Always retain public dependencies of private packages. Classify each coordinate independently using local provenance, trusted package metadata or an organization allowlist. A proxy can serve both public and private packages. Check trusted upstream mappings, cached repository metadata, build SBOMs and organization-approved name/version or digest records. A proxy URL alone establishes neither origin nor ownership. In all and private modes retain uncertain coordinates for lookup with the label `unknown`. A name match alone does not establish provenance. Mark uncertain or conflicting origins `unknown` and report unresolved subtrees. Never probe a public registry to classify a name. Apply these rules to SBOMs, images, actions and both sides of commit comparisons.
 
 * **Public:** any package published on the ecosystem's public registry (npmjs.com, nuget.org, PyPI, Maven Central, crates.io, rubygems.org, Packagist, proxy.golang.org), including ones installed through a proxy or mirror.
 * **Private:** packages in a scope or namespace that only the company publishes (for example an npm scope mapped to a private registry in `.npmrc`, or a Go module path matching `GOPRIVATE`), workspace and path dependencies, `git` dependencies, and packages from a registry that hosts only internal packages.
@@ -32,7 +32,7 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
-Apply the lookup mode in `references/cve-databases.md` to every command below. Prefer local lockfiles and cached dependency graphs. Skip any command that could contact an unapproved source, including automatic restores, registry fallbacks or metadata requests. Run optional built-in audits only in public mode when the entire transmitted inventory is confirmed public and the destination and payload are known. Otherwise skip and record why. Never retry against a public registry with a mixed inventory.
+Apply the lookup mode in `references/cve-databases.md` to every command below. Prefer local lockfiles and cached dependency graphs. Skip any command that could contact an unapproved source, including automatic restores, registry fallbacks or metadata requests. Run optional built-in audits only in all or public mode when the entire transmitted inventory is confirmed public and the destination and payload are known. Otherwise skip and record why. Never retry against a public registry with a mixed inventory.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 

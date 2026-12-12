@@ -15,8 +15,9 @@
 # Blank lines and lines starting with # are skipped.
 #
 # For purls use purl<TAB>visibility. Default --mode public sends only public rows.
-# --mode private --internal-url HTTPS_URL uses an internal OSV mirror for public
-# and private rows. --mode offline skips all rows. Unclassified rows always skip.
+# --mode all sends public, private and unknown coordinates to OSV.dev.
+# --mode private --internal-url HTTPS_URL sends those rows only to an internal mirror.
+# --mode offline skips all rows. Missing or invalid visibility always skips.
 #
 # Eligible packages are sent to OSV /v1/querybatch, up to --batch-size per request. Packages with
 # advisories are then fetched one by one from /v1/query, and each full response is saved in OUT_DIR.
@@ -59,6 +60,9 @@ api=${api%/}
 
 case $mode in
   public|offline) ;;
+  all)
+    if [ -n "$internal_url" ]; then echo 'Use --mode private with --internal-url' >&2; exit 2; fi
+    api=https://api.osv.dev ;;
   private)
     if [[ ! $internal_url =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._/-]*)?$ ||
           ${internal_url,,} =~ ^https://api\.osv\.dev\.*(:|/|$) ]]; then
@@ -164,13 +168,14 @@ while IFS= read -r line || [ -n "$line" ]; do
   IFS=$'\034' read -r eco name ver visibility extra <<< "${line//$'\t'/$'\034'}"
   case $eco in pkg:*)
     visibility=$name
-    if [[ -n $ver || $line == *$'\t'*$'\t'* ]]; then visibility=unknown; fi
+    if [[ -n $ver || $line == *$'\t'*$'\t'* ]]; then visibility=''; fi
     name=${eco%%[?#]*}; eco=purl; ver='' ;;
   esac
   if [[ -z $eco || -z $name ]]; then echo 'Skipping malformed inventory row' >&2; continue; fi
   ecos[count]=$eco; names[count]=$name; vers[count]=$ver
   statuses[count]=skipped; ids[count]=-; files[count]=-
-  if [[ $line != *$'\t'*$'\t'*$'\t'*$'\t'* && -z $extra && $mode != offline && ( $visibility == public || ( $mode == private && $visibility == private ) ) ]]; then
+  if [[ $line != *$'\t'*$'\t'*$'\t'*$'\t'* && -z $extra && $mode != offline &&
+        $visibility =~ ^(public|private|unknown)$ && ( $mode != public || $visibility == public ) ]]; then
     pending+=("$count"); statuses[count]=failed
   fi
   count=$((count + 1))

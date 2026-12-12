@@ -80,7 +80,9 @@ mock_lookup() (
       esac
     done
     printf '%s %s\n' "$url" "$body" >> "$tmp/requests"
-    if [[ $scenario == mirror ]]; then echo '{"results":[{},{}]}' > "$out"
+    if [[ $scenario == mirror ]]; then echo '{"results":[{},{},{}]}' > "$out"
+    elif [[ $scenario == all && $url == */querybatch ]]; then
+      echo '{"results":[{"vulns":[{"id":"TEST-A"}]},{},{"vulns":[{"id":"TEST-A"}]}]}' > "$out"
     elif [[ $scenario == malformed ]]; then echo '{"results":[{]}' > "$out"
     elif [[ $url == */querybatch ]]; then cp "$fixtures/batch.json" "$out"
     elif [[ $body != *'"page_token":"page2="'* || $scenario == loop ]]; then cp "$fixtures/first.json" "$out"
@@ -97,9 +99,20 @@ if mock_lookup complete && ! grep -Eq 'internal-parent|unknown|legacy' "$tmp/req
    [ "$(wc -l < "$tmp/complete/advisories.tsv")" -eq 3 ] && grep -q CVE-2000-1234 "$tmp/complete/advisories.tsv"; then
   pass 'public child only, all pages merged and deduplicated'
 else fail 'public filtering and pagination'; fi
+check_mixed_requests() {
+  [ "$(wc -l < "$tmp/requests")" -eq "$2" ] &&
+    grep -Fq "$1/v1/querybatch " "$tmp/requests" &&
+    grep -q internal-parent "$tmp/requests" && grep -q lodash "$tmp/requests" &&
+    grep -q 'pkg:npm/unknown@1' "$tmp/requests" && ! grep -q legacy "$tmp/requests" &&
+    [ "$(cut -f1 "$tmp/rows" | paste -sd, -)" = 'ok,ok,skipped,ok' ]
+}
+if mock_lookup all --mode all && check_mixed_requests https://api.osv.dev 5 &&
+   grep -q 'internal-parent.*CVE-2000-1234' "$tmp/all/advisories.tsv" &&
+   grep -q 'unknown.*CVE-2000-1234' "$tmp/all/advisories.tsv"; then
+  pass 'all labeled packages sent to OSV'
+else fail 'all mode'; fi
 if mock_lookup mirror --mode private --internal-url https://mirror.example.org &&
-   grep -q '^https://mirror.example.org/v1/querybatch .*internal-parent' "$tmp/requests" &&
-   ! grep -Eq 'unknown|legacy|api.osv.dev' "$tmp/requests" && [ "$(grep -c '^ok' "$tmp/rows")" = 2 ]; then
+   check_mixed_requests https://mirror.example.org 1; then
   pass 'private mirror only'
 else fail 'private mode'; fi
 if mock_lookup offline --mode offline && [ ! -s "$tmp/requests" ] && [ "$(grep -c '^skipped' "$tmp/rows")" = 4 ]; then

@@ -15,20 +15,21 @@ To install manually, copy the entire [.agents/skills/security-scanner](.agents/s
 **Codex**
 
 ```text
-$security-scanner run full scan and generate report
+$security-scanner
 ```
 
 **Claude Code**
 
 ```text
-/security-scanner run full scan and generate report
+/security-scanner
 ```
 
-A full scan covers all applicable checks across projects in the target. It includes secret checks in Git history. To compare branches or commits, include the base and head in your request.
+With no arguments, the skill requests a full scan and written report across all projects in the target. **By default, it sends package names and versions to OSV.dev, including private packages and packages of unknown origin.** See [lookup modes](#privacy-and-advisory-lookups) to change this. Full scans include secret checks in Git history. To compare branches or commits, include the base and head in your request.
 
 ### More examples
 
 ```text
+$security-scanner run a full scan in public mode
 $security-scanner review dependencies in offline mode
 $security-scanner review changes from main to HEAD
 $security-scanner review authorization in src/api and save an HTML report to review.html
@@ -50,7 +51,7 @@ For a commit comparison, the agent uses local Git history to distinguish new or 
 
 The agent writes Markdown by default or HTML on request. It uses its scratch directory and returns the report path unless you specify a destination. It writes inside the reviewed repository only on request.
 
-Every report requires a [coverage matrix](.agents/skills/security-scanner/SKILL.md#required-coverage-matrix), including focused reviews and reviews with no confirmed findings. Each row records scope, evidence and one status. **Complete** requires evidence. **Partial**, **Not run**, **Not applicable** and **Out of scope** each require a reason. The executive summary flags **Coverage incomplete** if any in-scope check was partial or did not run.
+Every report requires a [coverage matrix](.agents/skills/security-scanner/SKILL.md#required-coverage-matrix), including focused reviews and reviews with no confirmed findings. Each row records scope, evidence and one status. **Complete** requires evidence. **Partial**, **Not run**, **Not applicable** and **Out of scope** each require a reason. The executive summary and final response show totals across 15 review areas, the percentage of resolved versions checked and distinct CVE matches. Any incomplete check requires a reason code, evidence and a next step. The agent must revisit unfinished work before reporting **Coverage incomplete**.
 
 Confirmed findings include severity, confidence, affected locations, evidence, impact, remediation and validation steps. A dependency advisory requires an affected version, a shipped package and a reachable vulnerable feature to qualify as confirmed. The report groups other matches by recommended upgrade and explains the uncertainty.
 
@@ -58,21 +59,22 @@ The [completion checklist](.agents/skills/security-scanner/SKILL.md#mandatory-co
 
 ## Privacy and advisory lookups
 
-The agent builds the dependency inventory before classifying each package using local evidence. **Public dependencies of private packages remain eligible for checks.** Unknown packages stay local.
+The agent builds the dependency inventory before classifying each package using local evidence. Public dependencies of private packages remain eligible for checks. A proxy URL alone does not prove where a package originated.
 
 | Mode | Where the skill sends lookup data |
 | --- | --- |
-| Public (default) | Only confirmed public package coordinates and public advisory IDs go to public services. The agent skips whole-project audits for mixed or unclassified inventories. |
-| Private | Public and private coordinates go only to a trusted internal OSV-compatible HTTPS mirror you specify. The mirror needs public advisory data to cover public packages. There is no public fallback. |
+| All (skill default) | OSV.dev receives public, private and unknown package coordinates. A same-name match needs verification. An empty result gives no assurance about unpublished code. |
+| Public | Only confirmed public package coordinates and public advisory IDs go to public services. The agent skips whole-project audits for mixed or unclassified inventories. |
+| Private | Public, private and unknown coordinates go only to a trusted internal OSV-compatible HTTPS mirror you specify. The mirror needs public advisory data to cover public packages. There is no public fallback. |
 | Offline | The skill runs local checks without network lookups. The report records gaps in advisory coverage. |
 
-Public mode uses OSV for package lookups. The agent consults the GitHub Advisory Database, NVD, CISA KEV and FIRST EPSS as needed for advisory details and prioritization.
+An explicit mode or configured internal mirror takes precedence over the default. All and public modes use OSV for package lookups. The agent consults the GitHub Advisory Database, NVD, CISA KEV and FIRST EPSS as needed for advisory details and prioritization.
 
 The skill instructs the agent to return file locations from searches, redact source before displaying context and omit secret values and personal data from reports. Redaction relies on patterns and can miss unfamiliar formats.
 
 ### Using the lookup scripts directly
 
-The [PowerShell and Bash helpers](.agents/skills/security-scanner/scripts/) accept a UTF-8 inventory with one tab-separated entry per line. Use `ecosystem<TAB>name<TAB>version<TAB>visibility` or `purl<TAB>visibility`. Visibility must be `public`, `private` or `unknown`. The scripts skip unknown and unlabeled entries, including older inventories without visibility.
+The [PowerShell and Bash helpers](.agents/skills/security-scanner/scripts/) accept a UTF-8 inventory with one tab-separated entry per line. Use `ecosystem<TAB>name<TAB>version<TAB>visibility` or `purl<TAB>visibility`. Visibility must be `public`, `private` or `unknown`. Standalone scripts default to public mode. The skill passes `-Mode all` (PowerShell) or `--mode all` (Bash) for the broader default. All modes skip unlabeled entries, including older inventories without visibility.
 
 See [lookup instructions](.agents/skills/security-scanner/references/cve-databases.md#lookup-scripts) for commands and output formats. Only `ok` rows count as checked. Report `partial`, `failed`, `skipped` and unresolved packages as gaps.
 
