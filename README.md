@@ -2,7 +2,7 @@
 
 An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, infrastructure-as-code (IaC), and pull requests. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
 
-The skill is a set of instructions for an AI coding agent. It ships no scanners. The agent reads the repository directly, and it checks for known vulnerabilities by querying public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS.
+The skill is a set of instructions for an AI coding agent. It ships no scanners. The agent reads the repository directly, and it checks for known vulnerabilities by querying public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. It builds a full dependency inventory first, then checks it against a local cache of vulnerability data in the user's profile, so it queries online only for what the cache does not already hold or holds out of date.
 
 ## What it does
 
@@ -25,7 +25,7 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
     ├── source-review.md        # Application code: sources and sinks to search for, per language
     ├── secrets.md              # Secret patterns, files to inspect, git history checks
     ├── dependencies.md         # Dependency inventory per ecosystem
-    ├── cve-databases.md        # Public CVE database lookups: endpoints, commands, applicability checks
+    ├── cve-databases.md        # Public CVE database lookups: local cache, endpoints, commands, applicability checks
     ├── containers-iac.md       # Containers, Kubernetes, and IaC
     ├── ci-cd.md                # GitHub Actions, GitLab CI, Jenkins, and build scripts
     └── mappings.md             # CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 mappings
@@ -107,7 +107,7 @@ Narrow the scope when you can. The agent loads only the reference files the scop
 
 ## Requirements
 
-The skill uses only tools that ship with the operating system, and it never installs anything.
+The skill uses only tools that ship with the operating system, and it never installs anything. The only files it writes outside the scratch directory are its vulnerability data cache, at `$env:LOCALAPPDATA\security-scanner\cve-cache` on Windows and `~/.cache/security-scanner/cve-cache` on Linux and macOS. Delete that folder at any time to clear the cache.
 
 - **Required:** tools that ship with the OS:
   - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`).
@@ -123,7 +123,9 @@ All search patterns in the skill are written to work with both PowerShell `Selec
 
 ## Data sent to public databases
 
-Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent either, because they can reveal internal project names and invite dependency-confusion attacks. The report lists them as not checked. If outbound network calls are not allowed, the lookups are skipped and the report records the gap.
+Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent either, because they can reveal internal project names and invite dependency-confusion attacks. The report lists them as not checked. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
+
+The cache holds only public package coordinates and the public advisory data returned for them. It is never stored in, or read from, the repository being scanned.
 
 ## Sensitive data in reports
 
@@ -147,6 +149,6 @@ Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using 
 
 - Known-vulnerability checks cover only packages with a known resolved version that are published to public registries. Vendored code, binaries, and private packages are not checked.
 - There is no static analysis tool. Code review relies on pattern searches and manual tracing, so it can miss issues that a dedicated SAST tool would find, and the agent assesses whether a vulnerable function is actually used by searching the code, not by full reachability analysis.
-- Unauthenticated rate limits apply (for example, NVD allows about 5 requests per 30 seconds). Large dependency trees take longer.
-- Advisory data changes over time, so results reflect the date of the review.
+- Unauthenticated rate limits apply (for example, NVD allows about 5 requests per 30 seconds). Large dependency trees take longer on the first run; later runs reuse the local cache.
+- Advisory data changes over time. Cached package results are refreshed after a day, and the report states how old the cached data from each source was.
 - The review is AI-assisted and is not a substitute for a professional security assessment or penetration test.

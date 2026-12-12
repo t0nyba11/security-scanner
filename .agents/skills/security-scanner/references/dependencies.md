@@ -11,13 +11,17 @@ Use this reference when reviewing package manifests, lockfiles, SBOMs, build sys
 * Dependency integrity issues, lockfile drift, missing hashes, or unpinned versions
 * Unsafe package sources, install scripts, typosquatting, dependency confusion, or broad version ranges
 
+## Build the Inventory First
+
+Before looking up any vulnerabilities, build one complete inventory of every dependency in scope: all ecosystems, all sub-projects, and the OS packages of any container images. For each package, record its ecosystem, name, exact resolved version, whether it is a runtime or dev/test dependency, the file it came from, and whether it comes from a public or private source. Remove duplicates. Keep the inventory in a scratch location, not the repository. Then hand the whole inventory to `references/cve-databases.md` for lookup in one pass.
+
 ## Review Notes
 
 Inspect lockfiles before making version-specific claims. For each advisory, assess whether the vulnerable package, version range, feature, endpoint, or code path is actually used. Treat unused or applicability-unknown vulnerabilities separately from confirmed exploitable dependency risk.
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
-Check resolved packages for known vulnerabilities by querying public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed.
+Check the finished inventory for known vulnerabilities using the local cache and public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 
