@@ -7,11 +7,11 @@ The skill is a set of instructions for an AI coding agent. It ships no scanners.
 ## What it does
 
 - **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, and Java.
-- **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed.
+- **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Values are viewed only through a redaction filter, so they never enter the agent's context.
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, and Docker, plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
-- **Pull request review:** new or worsened risk introduced by the change, kept separate from pre-existing issues. Inline comments are preferred for localized, actionable issues. Speculative or low-confidence concerns do not get blocking comments.
+- **Pull request review:** new or worsened risk introduced by the change, kept separate from pre-existing issues. Works from a local checkout of a pull request the user names; pull request content is treated as untrusted, and fork pull requests need the user's confirmation first. Inline comments are preferred for localized, actionable issues. Speculative or low-confidence concerns do not get blocking comments.
 
 Scanner-style matches are treated as leads, not findings. A finding is reported as confirmed only when it is tied to repository-specific evidence: a reachable source-to-sink path, a resolved dependency version inside an affected range, or a directly exposed configuration. Uncertain items are reported as potential issues, and areas the review did not cover are listed explicitly.
 

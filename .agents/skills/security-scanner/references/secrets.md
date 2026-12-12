@@ -2,12 +2,73 @@
 
 Use this reference when looking for exposed credentials, keys, tokens, and connection strings in the working tree and in git history. Follow the Evidence Handling rules in `SKILL.md`: never repeat a secret value in output, reports, or comments.
 
+Secret values must not enter the session at all, not only the report. Anything printed by a command or opened with a file-reading tool is in the agent's context before any redaction rule can apply. So in this review:
+
+* Never open a matched file, or a file listed under Files to Check, with a plain file read, `cat`, `Get-Content`, `type`, or an editor tool.
+* View credential-bearing lines only through the redaction filter below, which replaces values before they are printed.
+* Never open private key, certificate, keystore, or Terraform state files, even through the filter. Their presence and git status are the evidence.
+
 ## Approach
 
 1. Search the working tree with the patterns below. The commands print only `file:line`, so secret values are not echoed into the session.
-2. Open each match and read the surrounding lines to classify it. Do not repeat the value.
+2. Classify each match from its redacted context (see Redacted View): the file path, the key name, the pattern that matched, and whether the value is a placeholder. Do not open the file directly.
 3. If git is installed and the target is a git repository, check history (see below). If not, record "git history not checked" under Coverage.
 4. For each credible secret, decide whether it was exposed: committed, pushed to a remote, shipped in a build artifact or image, or printed in logs.
+
+## Redacted View
+
+Use this filter for every look at a matched line, a config file, or a file at an old commit. It prints key names and structure, and replaces values with `[REDACTED]`, or with `[PLACEHOLDER]` when the whole value is an environment-variable reference (`${VAR}`, `$VAR`, `%VAR%`), a template (`{{ ... }}`), an angle-bracket placeholder (`<your-key>`), `changeme`, or `xxxx`. It also redacts any run of 20 or more token characters, quoted strings on lines that are not assignments, and credentials in URLs.
+
+The filter is deliberately aggressive: long key names and some code may also show as `[REDACTED]`. Do not weaken it, and do not work around it to see a value. If the redacted view is not enough to classify a match, report it as a potential issue and ask the owner to confirm.
+
+PowerShell (define once per session):
+
+```powershell
+function Format-Redacted([string]$Line) {
+  $Line = $Line -replace '[A-Za-z0-9+/_-]{20,}', '[REDACTED]'
+  $key = '^([ \t-]*(export[ \t]+)?["'']?[A-Za-z_][A-Za-z0-9_.-]*["'']?[ \t]*[:=][ \t]*)'
+  $placeholder = '["'']?(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|<[^>]*>|\{\{[^}]*\}\}|changeme|x{4,}|your[-_A-Za-z]*)["'']?[,;]?[ \t]*$'
+  if ($Line -match ($key + $placeholder)) { return $Matches[1] + '[PLACEHOLDER]' }
+  if ($Line -match $key) { return $Matches[1] + '[REDACTED]' }
+  $Line -replace '"[^"]*"', '"[REDACTED]"' -replace "'[^']*'", "'[REDACTED]'" -replace '://[^/@ \t]+@', '://[REDACTED]@'
+}
+
+# Two lines either side of a match
+function Show-Redacted([string]$Path, [int]$Line, [int]$Context = 2) {
+  $lines = @(Get-Content -LiteralPath $Path)
+  $from = [Math]::Max(1, $Line - $Context); $to = [Math]::Min($lines.Count, $Line + $Context)
+  foreach ($n in $from..$to) { '{0}:{1}: {2}' -f $Path, $n, (Format-Redacted $lines[$n - 1]) }
+}
+
+# Whole file: Get-Content -LiteralPath <file> | ForEach-Object { Format-Redacted $_ }
+```
+
+Bash (define once per session):
+
+```bash
+REDACT_SED=$(cat <<'EOF'
+s#[A-Za-z0-9+/_-]{20,}#[REDACTED]#g
+s#^([[:blank:]-]*(export[[:blank:]]+)?["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[[:blank:]]*[:=][[:blank:]]*)["']?(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|<[^>]*>|\{\{[^}]*\}\}|changeme|xxxx+|your[-_A-Za-z]*)["']?[,;]?[[:blank:]]*$#\1[PLACEHOLDER]#
+t
+s#^([[:blank:]-]*(export[[:blank:]]+)?["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[[:blank:]]*[:=][[:blank:]]*).*$#\1[REDACTED]#
+t
+s#"[^"]*"#"[REDACTED]"#g
+s#'[^']*'#'[REDACTED]'#g
+s#://[^/@[:blank:]]+@#://[REDACTED]@#g
+EOF
+)
+redact() { sed -E "$REDACT_SED"; }
+
+# Two lines either side of a match: show_redacted FILE LINE
+show_redacted() {
+  from=$(( $2 > 2 ? $2 - 2 : 1 ))
+  sed -n "${from},$(( $2 + 2 ))p" "$1" | redact
+}
+
+# Whole file: redact < FILE
+```
+
+The Bash filter is case-sensitive, so `CHANGEME` shows as `[REDACTED]`; treat that as a placeholder only if the key and file also suggest it.
 
 ## Search Commands
 
@@ -62,28 +123,42 @@ Each pattern is on its own line so it can be copied as is.
 * **Package registry credentials.** In `.npmrc`, `.yarnrc.yml`, and `NuGet.config`.
   `_authToken=|_auth=|ClearTextPassword`
 
-## Files to Inspect Directly
+## Files to Check
 
-Read these files even if no pattern matched, because secrets in them are often unquoted or in formats the patterns miss:
+Check these files even if no pattern matched, because secrets in them are often unquoted or in formats the patterns miss. View them only through the redaction filter (whole file), which shows which keys hold literal values and which read from the environment:
 
 * `.env`, `.env.*`, `*.env`
 * `appsettings*.json`, `web.config`, `app.config`, `*.config`, `launchSettings.json`
 * `application*.properties`, `application*.yml`, `settings.py`, `config/*.yml`
-* `*.tfvars`, `terraform.tfstate`, `*.tfstate.backup` (state files contain resource secrets in plaintext)
+* `*.tfvars`
 * `docker-compose*.yml`, Kubernetes `Secret` manifests (base64 is encoding, not encryption), Helm `values*.yaml`
 * `.npmrc`, `.yarnrc.yml`, `NuGet.config`, `pip.conf`, `.pypirc`, `settings.xml` (Maven)
 * CI files: `.github/workflows/*.yml`, `.gitlab-ci.yml`, `Jenkinsfile`
-* Check `.gitignore` to confirm that local secret files are excluded. A secret file that is ignored and not tracked is not a repository finding.
+
+Do not open these at all; record only that they exist and whether git tracks them (`git ls-files -- <path>`):
+
+* `terraform.tfstate`, `*.tfstate.backup` (state files contain resource secrets in plaintext, so a tracked state file is a finding by itself)
+* `.pem`, `.key`, `.pfx`, `.p12`, `.jks`, `.keystore`, and `id_rsa*` files
+
+Check `.gitignore` to confirm that local secret files are excluded. A secret file that is ignored and not tracked is not a repository finding.
 
 ## Classifying a Match
 
-Report as a confirmed secret only when the surrounding context shows it is real:
+Report as a confirmed secret only when the redacted context shows it is real:
 
-* **Likely real:** production-looking hostnames, a key format with a live prefix, used by deployed configuration, or a file that is not test-only.
+* **Likely real:** a key format with a live prefix (the pattern that matched tells you this), a literal value (`[REDACTED]`, not `[PLACEHOLDER]`) in deployed configuration or a production-named file or key, or a file that is not test-only.
 * **Not a finding:** placeholders (`changeme`, `<your-key>`, `xxxx`, `${VAR}`, `%VAR%`), values read from environment variables or a secret store, documented example keys (for example AWS's `AKIAIOSFODNN7EXAMPLE`), and fixtures that are clearly fake and are not shipped.
 * **Potential issue:** cannot tell whether the value is live. Say so and ask the owner to confirm.
 
-Do not try to use a credential to test whether it is valid.
+Do not try to use a credential to test whether it is valid, and do not decode tokens (JWT, base64 Kubernetes secrets) to inspect them. For a shared access signature, the expiry can be read on its own without the signature:
+
+```powershell
+Select-String -LiteralPath <file> -Pattern '[?&]se=[0-9TZ:%-]+' -AllMatches | ForEach-Object { $_.Matches.Value }
+```
+
+```bash
+grep -oE '[?&]se=[0-9TZ:%-]+' <file>
+```
 
 ## Git History
 
@@ -107,7 +182,15 @@ Whether a commit has been pushed (it appears on a remote branch):
 git branch -r --contains <commit>
 ```
 
-Inspect a flagged commit with `git show <commit> --stat` first, then open only the relevant file at that commit.
+Inspect a flagged commit with `git show <commit> --stat` first. Do not run `git show <commit>` or `git log -p` unfiltered: they print the secret. To see the relevant file at that commit, pipe it through the redaction filter:
+
+```powershell
+git show "<commit>:<path>" | ForEach-Object { Format-Redacted $_ }
+```
+
+```bash
+git show "<commit>:<path>" | redact
+```
 
 ## Remediation
 

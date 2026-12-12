@@ -2,7 +2,7 @@
 
 Use this reference when reviewing build and release pipelines: GitHub Actions (`.github/workflows/*.yml`, `.github/actions/*/action.yml`), GitLab CI (`.gitlab-ci.yml` and included files), Jenkins (`Jenkinsfile`), and build scripts they call. Pipelines often hold deployment credentials and write access to the repository, so a pipeline weakness can be a supply-chain compromise.
 
-Read the pipeline files directly. They are short enough to review in full; use the search patterns (with the commands in `SKILL.md`) to find the riskiest lines first in large repositories.
+Run the secret searches in `references/secrets.md` on the pipeline files first. Read files with no matches directly; they are short enough to review in full. View files with matches through the redaction filter in `references/secrets.md`, which keeps the structure but hides literal values. Use the search patterns (with the commands in `SKILL.md`) to find the riskiest lines first in large repositories.
 
 ## Questions to Answer First
 
