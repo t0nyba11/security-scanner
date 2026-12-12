@@ -13,7 +13,15 @@ Use this reference when reviewing package manifests, lockfiles, SBOMs, build sys
 
 ## Build the Inventory First
 
-Before looking up any vulnerabilities, build one complete inventory of every dependency in scope: all ecosystems, all sub-projects, and the OS packages of any container images. For each package, record its ecosystem, name, exact resolved version, whether it is a runtime or dev/test dependency, the file it came from, and whether it comes from a public or private source. Remove duplicates. Keep the inventory in a scratch location, not the repository. Then hand the whole inventory to `references/cve-databases.md` for lookup in one pass.
+Before looking up any vulnerabilities, build one complete inventory of every dependency in scope: all ecosystems, all sub-projects, and the OS packages of any container images. For each package, record its ecosystem, name, exact resolved version, whether it is a runtime or dev/test dependency, the file it came from, and whether it is public or private (see below). Remove duplicates. Keep the inventory in a scratch location, not the repository. Then hand the whole inventory to `references/cve-databases.md` for lookup in one pass.
+
+### Public or Private
+
+Decide by whether the package is published on the public registry, not by which feed served it. Company feeds (Artifactory, Azure Artifacts, Nexus, GitHub Packages) usually proxy the public registry, so most packages installed through them are public and must be looked up.
+
+* **Public:** any package published on the ecosystem's public registry (npmjs.com, nuget.org, PyPI, Maven Central, crates.io, rubygems.org, Packagist, proxy.golang.org), including ones installed through a proxy or mirror.
+* **Private:** packages in a scope or namespace that only the company publishes (for example an npm scope mapped to a private registry in `.npmrc`, or a Go module path matching `GOPRIVATE`), workspace and path dependencies, `git` dependencies, and packages from a registry that hosts only internal packages.
+* **Unsure:** look it up. A name OSV does not know returns no advisories, so the lookup costs nothing.
 
 ## Review Notes
 
@@ -22,6 +30,18 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
 Check the finished inventory for known vulnerabilities using the local cache and public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed. If an audit reports an advisory that the database lookup missed, check it the same way as any other match before reporting it.
+
+Run each audit against the project's configured registry first. If the project installs from a private registry and the audit fails or returns no audit data (many private registries do not support audit requests), run it again against the public source:
+
+| Tool | Audit against the public source |
+| --- | --- |
+| npm | `npm audit --registry=https://registry.npmjs.org/` |
+| pnpm | `pnpm audit --registry=https://registry.npmjs.org/` |
+| yarn (v2+) | `YARN_NPM_AUDIT_REGISTRY=https://registry.npmjs.org yarn npm audit` (Bash) or `$env:YARN_NPM_AUDIT_REGISTRY = 'https://registry.npmjs.org'; yarn npm audit` (PowerShell) |
+| .NET | `dotnet list package --vulnerable --include-transitive --source https://api.nuget.org/v3/index.json` |
+| Composer | `composer audit` uses packagist.org advisories unless the project disables packagist.org; if it does, record the audit as skipped |
+
+Private packages get no results from the public source, which is expected. Do not edit the project's registry configuration files to do this; use the command-line options above. Record in Coverage which source each audit used.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 
@@ -173,7 +193,7 @@ Inventory commands when the toolchain is present:
 Review:
 
 * `Gemfile`, `Gemfile.lock`, `*.gemspec`
-* `GEM` sections with `remote: https://rubygems.org/` (public) vs other remotes, `GIT` sections, and `PATH` sections (private or local)
+* `GEM` sections with `remote: https://rubygems.org/` or a mirror of it (public) vs a gem server that hosts only internal gems, `GIT` sections, and `PATH` sections (private or local)
 * Gem groups (`:development`, `:test`) in the `Gemfile`
 
 Inventory commands when the toolchain is present:
@@ -194,7 +214,7 @@ Inventory commands when the toolchain is present:
 
 * `cargo tree --locked -e normal` (runtime dependencies only; drop `-e normal` to include build and dev dependencies)
 * Without Cargo, read the `[[package]]` entries in `Cargo.lock` directly: each has `name`, `version`, and `source`
-* A `source` of `registry+https://github.com/rust-lang/crates.io-index` (or `sparse+https://index.crates.io/`) is public crates.io. Treat entries with any other registry or a `git+` source as private. Entries with no `source` are workspace or path crates: do not look them up.
+* A `source` of `registry+https://github.com/rust-lang/crates.io-index` (or `sparse+https://index.crates.io/`) is public crates.io; so is a crates.io mirror. Treat entries from a registry that hosts only internal crates, or with a `git+` source, as private. Entries with no `source` are workspace or path crates: do not look them up.
 
 ### GitHub Actions
 
