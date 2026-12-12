@@ -9,8 +9,10 @@ Uses only what ships with PowerShell (5.1 on Windows, or 7+ on Windows or Linux)
 The inventory is a UTF-8 text file with one package per line, three tab-separated columns:
     ecosystem<TAB>name<TAB>version
 Use OSV ecosystem names (see references/cve-databases.md). Leave the version empty to fetch every
-advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
-lines starting with # are skipped.
+advisory for the package (for example a GitHub Action pinned only to a major tag). A line can
+instead be a single package URL with its version, such as pkg:npm/lodash@4.17.20; qualifiers and
+subpaths (anything from ? or #) are removed, because OSV finds nothing when they are present.
+Blank lines and lines starting with # are skipped.
 
 Every line is sent to api.osv.dev, private package names included.
 
@@ -81,6 +83,7 @@ function Get-VulnIds($Object) {
 }
 
 function ConvertTo-OsvQuery($Entry) {
+  if ($Entry.Eco -eq 'purl') { return @{ package = @{ purl = $Entry.Name } } }
   $q = @{ package = @{ ecosystem = $Entry.Eco; name = $Entry.Name } }
   if ($Entry.Ver) { $q.version = $Entry.Ver }
   $q
@@ -121,6 +124,7 @@ foreach ($line in [IO.File]::ReadAllLines((Resolve-Path $Inventory).Path, $utf8)
   $eco = $cols[0].Trim()
   $name = if ($cols.Count -gt 1) { $cols[1].Trim() } else { '' }
   $ver = if ($cols.Count -gt 2) { $cols[2].Trim() } else { '' }
+  if ($eco -like 'pkg:*') { $name = ($eco -split '[?#]')[0]; $eco = 'purl'; $ver = '' }
   if (-not $eco -or -not $name) { Write-Warning "Skipping malformed line: $line"; continue }
 
   $dir = Join-Path (Join-Path $CacheDir 'osv') (ConvertTo-CacheName $eco)

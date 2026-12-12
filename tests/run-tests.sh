@@ -61,11 +61,12 @@ rm -rf "$cache"
 script="$skill/scripts/osv-cache.sh"
 inventory="$fixtures/inventory.tsv"
 
-# check_statuses LABEL STATUS OUTPUT_FILE: every line must have STATUS, and there must be 5 lines.
+# check_statuses LABEL STATUS OUTPUT_FILE: every line must have STATUS, one line per inventory package.
+packages=$(grep -cv '^#' "$inventory")
 check_statuses() {
   local label=$1 want=$2 out=$3 ok=1 lines st name
   lines=$(wc -l < "$out" | tr -d ' ')
-  [ "$lines" -eq 5 ] || { echo "  expected 5 lines, got $lines"; ok=0; }
+  [ "$lines" -eq "$packages" ] || { echo "  expected $packages lines, got $lines"; ok=0; }
   while IFS=$'\t' read -r st _ _ _ name _ _; do
     [ "$st" = "$want" ] || { echo "  $name: $st"; ok=0; }
   done < "$out"
@@ -88,7 +89,10 @@ check_ids "$tmp/run1.txt" lodash GHSA-35jh-r3h4-6jhm
 check_ids "$tmp/run1.txt" Newtonsoft.Json GHSA-5crp-9r3c-p9vr
 check_ids "$tmp/run1.txt" security-scanner-test-no-such-package -
 check_ids "$tmp/run1.txt" actions/download-artifact GHSA-cxww-7g56-2vh6
-if [ -f "$cache/osv/npm/%40types%2Fnode@20.0.0.json" ] && [ -f "$cache/osv/GitHub%20Actions/actions%2Fdownload-artifact.json" ]; then
+check_ids "$tmp/run1.txt" pkg:npm/lodash@4.17.20 GHSA-35jh-r3h4-6jhm
+check_ids "$tmp/run1.txt" pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 GHSA-jfh8-c2jp-5v3q
+if [ -f "$cache/osv/npm/%40types%2Fnode@20.0.0.json" ] && [ -f "$cache/osv/GitHub%20Actions/actions%2Fdownload-artifact.json" ] &&
+   [ -f "$cache/osv/purl/pkg%3Anpm%2Flodash%404.17.20.json" ]; then
   pass "osv-cache.sh: cache file names are percent-encoded"
 else
   fail "osv-cache.sh: expected percent-encoded cache file names"; find "$cache" -type f

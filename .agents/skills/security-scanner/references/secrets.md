@@ -128,13 +128,11 @@ PowerShell: `$t = @(<the lines above, quoted>); $t | Format-RedactedText`. Bash:
 
 The patterns are portable: they work with both PowerShell `Select-String` (.NET regex) and `grep -E`. They avoid `\d`, `\b`, `\s`, POSIX classes, and lookarounds. Patterns marked *case-insensitive* need `-i` in grep, and no `-CaseSensitive` in PowerShell.
 
-PowerShell (prints `file:line` only):
+PowerShell (prints `file:line` only; define `$repoFiles` and `Find-RepoFiles` from Repository Search in `SKILL.md` first):
 
 ```powershell
-$skip = '[\\/](\.git|node_modules|bin|obj|dist|build|out|target|vendor|\.venv|venv|__pycache__)[\\/]'
 $binary = '.png','.jpg','.jpeg','.gif','.ico','.pdf','.zip','.gz','.dll','.exe','.so','.dylib','.jar','.class','.woff','.woff2','.ttf'
-Get-ChildItem -Path . -Recurse -File -Force |
-  Where-Object { $_.FullName -notmatch $skip -and $_.Extension -notin $binary } |
+Find-RepoFiles | Where-Object { $_.Extension -notin $binary } |
   Select-String -CaseSensitive -Pattern 'PATTERN' |
   ForEach-Object { '{0}:{1}' -f $_.Path, $_.LineNumber }
 ```

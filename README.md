@@ -8,10 +8,10 @@ The skill is a set of instructions for an AI coding agent, plus two small script
 
 - **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP.
 - **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Values are viewed only through a redaction filter, so they never enter the agent's context.
-- **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, and GitHub Actions, plus lockfile drift, unpinned versions, and unsafe package sources.
+- **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, GitHub Actions, and SBOMs (CycloneDX and SPDX), plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
-- **Commit range review:** new or worsened risk introduced between two commits or branches (for example, a branch against `main`), kept separate from pre-existing issues. Uses local git only.
+- **Commit range review:** new or worsened risk introduced between two commits or branches (for example, a branch against `main`), kept separate from pre-existing issues. Dependencies are compared between the two commits, so only added or upgraded packages are looked up, and newly added packages are checked for install scripts, typosquatting, and dependency confusion. Uses local git only.
 
 Scanner-style matches are treated as leads, not findings. A finding is reported as confirmed only when it is tied to repository-specific evidence: a reachable source-to-sink path, a resolved dependency version inside an affected range, or a directly exposed configuration. Uncertain items are reported as potential issues, and areas the review did not cover are listed explicitly.
 

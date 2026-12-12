@@ -249,3 +249,43 @@ Third-party actions referenced by workflows are dependencies too, and OSV has ad
 * Collect every `uses: owner/repo@ref` and `uses: owner/repo/path@ref` from `.github/workflows/*.yml` and `.github/actions/*/action.yml`. Skip local actions (`uses: ./...`) and container actions (`uses: docker://...`, which are checked as images).
 * Add each to the inventory with ecosystem `GitHub Actions`, name `owner/repo`, and the version rules in `references/cve-databases.md`.
 * Pinning and other pipeline risks are covered in `references/ci-cd.md`.
+
+### SBOMs
+
+An SBOM (software bill of materials) lists the packages in a built application or image. Look for `bom.json`, `*.cdx.json`, `*.cdx.xml`, `*.spdx.json`, and `sbom*.json` in the repository or its build output. When one exists for a deployed artifact, use it as the inventory for that artifact: it often includes packages that lockfiles do not show, such as OS packages and compiled-in libraries.
+
+Both CycloneDX and SPDX identify packages by package URL (purl), for example `pkg:npm/lodash@4.17.20`. Extract every purl, in either JSON or XML:
+
+```powershell
+Select-String -LiteralPath <sbom> -Pattern 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' -AllMatches |
+  ForEach-Object { $_.Matches.Value } | Sort-Object -Unique
+```
+
+```bash
+grep -oE 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' <sbom> | sort -u
+```
+
+* Put each purl on its own line in the inventory file for the cache scripts; they accept purls directly and remove qualifiers (`?arch=...`) and subpaths, because OSV finds nothing when those are present.
+* OSV matches purls for npm, PyPI, Maven, NuGet, Go (`pkg:golang`), Cargo, RubyGems (`pkg:gem`), Composer, Debian (`pkg:deb`), and Red Hat (`pkg:rpm/redhat`).
+* OSV does not match `pkg:apk` (Alpine) or `pkg:github` (GitHub Actions) purls, and returns nothing rather than an error. Convert those to ecosystem lines (`Alpine:v3.19`, `GitHub Actions`), using the OSV Ecosystem Names table in `references/cve-databases.md`. Treat any other purl type that returns nothing as not checked, and say so in Coverage.
+* Purls without a version (`pkg:npm/lodash`) cannot be matched; record them as unresolved.
+
+## Comparing Two Commits
+
+When reviewing a commit range (see Reviewing a Commit Range in `SKILL.md`), compare dependencies between the two commits instead of reporting the whole inventory.
+
+1. List the dependency files changed in the range: `git diff --name-only <base>...<head>`, keeping lockfiles, manifests, SBOMs, Dockerfiles, and workflow files.
+2. Read each one at both commits without checking anything out: `git show <base>:<path>` and `git show <head>:<path>`. Build the inventory from the lockfile text directly (the toolchain commands above read the working tree, not an old commit).
+3. Compare the two inventories by ecosystem and name: **added** (only at head), **changed** (version differs), and **removed** (only at base).
+4. Look up added and changed packages at their head versions, and changed packages at their base versions too.
+
+Report three groups:
+
+* **New risk:** advisories on added packages, and advisories on changed packages that the base version did not have. Apply the usual applicability checks before calling any of them confirmed.
+* **Fixed in this range:** advisories the base version had and the head version does not. These are worth stating; they show the upgrade did its job.
+* **New dependency checks**, for every added package:
+  * Install scripts: `"hasInstallScript": true` in `package-lock.json`, `install`/`postinstall` scripts in the package's `package.json`, or a `setup.py` source distribution with no wheel in a Python lock. They run code at install time, so note who publishes the package.
+  * Typosquatting: a name one or two characters away from a popular package (`lodahs`, `reqeusts`), or a popular name under an unexpected scope. Report as a potential issue.
+  * Dependency confusion: run the check in Dependency Confusion above for added private packages.
+
+Leave packages that did not change out of the report; they are not part of the range.

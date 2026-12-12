@@ -9,8 +9,10 @@
 # The inventory is a UTF-8 text file with one package per line, three tab-separated columns:
 #     ecosystem<TAB>name<TAB>version
 # Use OSV ecosystem names (see references/cve-databases.md). Leave the version empty to fetch every
-# advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
-# lines starting with # are skipped.
+# advisory for the package (for example a GitHub Action pinned only to a major tag). A line can
+# instead be a single package URL with its version, such as pkg:npm/lodash@4.17.20; qualifiers and
+# subpaths (anything from ? or #) are removed, because OSV finds nothing when they are present.
+# Blank lines and lines starting with # are skipped.
 #
 # Every line is sent to api.osv.dev, private package names included.
 #
@@ -48,7 +50,7 @@ while [ $# -gt 0 ]; do
     --batch-size) batch_size=$2; shift 2 ;;
     --refresh) refresh=1; shift ;;
     --offline) offline=1; shift ;;
-    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+    -h|--help) sed -n '/^#/!q;2,$p' "$0"; exit 0 ;;
     -*) echo "Unknown option: $1" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -101,6 +103,9 @@ json_escape() {
 # Print the OSV query object for package index $1.
 query_json() {
   local q
+  if [ "${ecos[$1]}" = purl ]; then
+    json_escape "${names[$1]}"; printf '{"package":{"purl":"%s"}}' "$REPLY"; return
+  fi
   json_escape "${ecos[$1]}"; q="{\"package\":{\"ecosystem\":\"$REPLY\""
   json_escape "${names[$1]}"; q+=",\"name\":\"$REPLY\"}"
   if [ -n "${vers[$1]}" ]; then json_escape "${vers[$1]}"; q+=",\"version\":\"$REPLY\""; fi
@@ -174,6 +179,7 @@ count=0
 while IFS=$'\t' read -r eco name ver _ || [ -n "${eco:-}" ]; do
   eco=${eco%$'\r'}; name=${name%$'\r'}; ver=${ver%$'\r'}
   case $eco in ''|'#'*) continue ;; esac
+  case $eco in pkg:*) name=${eco%%[?#]*}; eco=purl; ver='' ;; esac
   if [ -z "$name" ]; then echo "Skipping malformed line for ecosystem: $eco" >&2; continue; fi
   encode "$eco"; dir="$cache_dir/osv/$REPLY"
   encode "$name"; file="$dir/$REPLY"

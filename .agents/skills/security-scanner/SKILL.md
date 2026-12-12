@@ -32,14 +32,29 @@ Prefer commands that work on the current shell and OS. Detect the environment be
 
 ### Repository Search
 
-Use these commands for every pattern search. The patterns in the reference files are written to work with both. Replace `PATTERN`, and limit the file types with `-Include` / `--include` when a reference lists them.
+Use these commands for every pattern search. The patterns in the reference files are written to work with both. Replace `PATTERN`, and limit the file types with `Find-RepoFiles` / `--include` when a reference lists them.
 
-PowerShell:
+PowerShell. Define these once per session, from the repository root. The walk never enters excluded folders and runs only once; every search reuses its file list. Do not use `Get-ChildItem -Recurse` for searches: it lists every file in `node_modules` and the other excluded folders before they can be filtered out, which takes minutes in a large repository.
 
 ```powershell
-$skip = '[\\/](\.git|node_modules|bin|obj|dist|build|out|target|vendor|\.venv|venv|__pycache__)[\\/]'
-Get-ChildItem -Path . -Recurse -File -Include *.cs, *.cshtml |
-  Where-Object { $_.FullName -notmatch $skip } |
+$skipDirs = '.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'out', 'target', 'vendor', '.venv', 'venv', '__pycache__'
+function Get-RepoFiles([string]$Path = '.') {
+  foreach ($item in Get-ChildItem -LiteralPath $Path -Force) {
+    if (-not $item.PSIsContainer) { $item; continue }
+    $isLink = $item.Attributes -band [IO.FileAttributes]::ReparsePoint   # junctions and symlinks can loop
+    if (-not $isLink -and $skipDirs -notcontains $item.Name) { Get-RepoFiles $item.FullName }
+  }
+}
+function Find-RepoFiles([string[]]$Include = @('*')) {
+  $repoFiles | Where-Object { $name = $_.Name; @($Include | Where-Object { $name -like $_ }).Count }
+}
+$repoFiles = @(Get-RepoFiles)
+```
+
+Then, for each search:
+
+```powershell
+Find-RepoFiles '*.cs', '*.cshtml' |
   Select-String -CaseSensitive -Pattern 'PATTERN' |
   ForEach-Object { '{0}:{1}: {2}' -f $_.Path, $_.LineNumber, $_.Line.Trim() }
 ```
@@ -52,7 +67,8 @@ grep -rnIE --exclude-dir={.git,node_modules,bin,obj,dist,build,out,target,vendor
 ```
 
 * For a case-insensitive search, remove `-CaseSensitive` in PowerShell and add `-i` in Bash.
-* Drop `-Include` / `--include` to search all files.
+* Call `Find-RepoFiles` with no arguments, or drop `--include`, to search all files.
+* If the review creates or deletes files in the repository (it should not), run `$repoFiles = @(Get-RepoFiles)` again.
 * For secret searches, use the commands in `references/secrets.md`, which print only `file:line`. If a general search prints a line that looks like it holds a credential, stop printing that file's lines and switch to the redaction filter in `references/secrets.md`.
 * Excluded directories hold build output or third-party code. If vendored code ships with the application, search it separately and say so in Coverage.
 
@@ -74,6 +90,7 @@ When the user asks to review what changed between two commits or branches (for e
 
 * List the changed files, then choose which to read: `git diff --name-status <base>...<head>`. Read only the changed files relevant to the security review (code, build, dependency, container, IaC, and pipeline files), not every file in the range.
 * Apply the Secrets review rules to the changes: view credential-bearing lines only through the redaction filter in `references/secrets.md`.
+* For dependencies, compare the two commits as described in Comparing Two Commits in `references/dependencies.md`, instead of looking up the whole inventory.
 * Report new or worsened risk introduced in the range, and keep pre-existing issues separate from it.
 
 ## Security Reporting

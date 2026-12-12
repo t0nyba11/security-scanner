@@ -4,3 +4,5 @@ NuGet	Newtonsoft.Json	12.0.1
 npm	security-scanner-test-no-such-package	1.0.0
 npm	@types/node	20.0.0
 GitHub Actions	actions/download-artifact
+pkg:npm/lodash@4.17.20?vcs_url=example
+pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1

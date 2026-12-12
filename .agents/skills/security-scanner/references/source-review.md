@@ -25,7 +25,7 @@ A pattern match is a lead, not a finding. Many matches are safe uses (a paramete
 
 This reference has patterns for C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP. For any other language in scope, map entry points and sinks by reading the code, and say in Coverage that no search patterns were available for it.
 
-Run the searches with the PowerShell or Bash commands in `SKILL.md`. Use `-Include` / `--include` to limit each search to the language's file types. Each pattern is on its own line so it can be copied as is. Patterns are portable between `Select-String` and `grep -E`. Unless a pattern says otherwise, search case-sensitively.
+Run the searches with the PowerShell or Bash commands in `SKILL.md`. Pass the language's file types to `Find-RepoFiles` (PowerShell) or `--include` (Bash) to limit each search to them. Each pattern is on its own line so it can be copied as is. Patterns are portable between `Select-String` and `grep -E`. Unless a pattern says otherwise, search case-sensitively.
 
 ## C# / .NET
 

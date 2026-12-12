@@ -51,6 +51,53 @@ try {
   if (@($shown | Where-Object { $_ -like '*Hunter2pw*' }).Count) { Write-Fail 'redaction: Show-Redacted leaked inside a YAML block' }
   else { Write-Pass 'redaction: Show-Redacted hides YAML block values' }
 
+  # --- Repository file walk -------------------------------------------------------------------
+
+  $skillDoc = Get-Content -LiteralPath (Join-Path $skill 'SKILL.md')
+  $first = [Array]::FindIndex([string[]]$skillDoc, [Predicate[string]] { param($l) $l -like '$skipDirs = *' })
+  $last = [Array]::FindIndex([string[]]$skillDoc, [Predicate[string]] { param($l) $l -like '$repoFiles = @(Get-RepoFiles)*' })
+  if ($first -lt 0 -or $last -lt $first) { throw 'Could not find the PowerShell file walk in SKILL.md' }
+  $walkCode = ($skillDoc[($first)..($last - 1)] -join "`n")
+
+  $tree = Join-Path $tmp 'tree'
+  foreach ($d in 'src', 'node_modules/pkg', 'sub/bin', '.github/workflows') { New-Item -ItemType Directory -Force (Join-Path $tree $d) | Out-Null }
+  foreach ($f in 'src/a.cs', 'node_modules/pkg/b.cs', 'sub/bin/c.cs', 'sub/d.cs', '.github/workflows/w.yml', 'appsettings.Development.json') {
+    Set-Content -LiteralPath (Join-Path $tree $f) -Value 'x'
+  }
+  $loop = $false
+  try {
+    $type = if ($IsLinux) { 'SymbolicLink' } else { 'Junction' }
+    New-Item -ItemType $type -Path (Join-Path $tree 'src/loop') -Target $tree -ErrorAction Stop | Out-Null
+    $loop = $true
+  } catch { "  could not create a folder link, so the loop check is skipped: $($_.Exception.Message)" }
+
+  Push-Location $tree
+  try {
+    . ([scriptblock]::Create($walkCode))
+    $repoFiles = @(Get-RepoFiles)
+    $relative = { param($files) @($files | ForEach-Object { $_.FullName.Substring($tree.Length + 1).Replace('\', '/') } | Sort-Object) }
+    $cs = & $relative (Find-RepoFiles '*.cs')
+    $json = & $relative (Find-RepoFiles 'appsettings*.json')
+    $all = & $relative (Find-RepoFiles)
+  } finally { Pop-Location }
+
+  if (($cs -join ',') -eq 'src/a.cs,sub/d.cs') { Write-Pass 'file walk: skips excluded folders' }
+  else { Write-Fail "file walk: expected src/a.cs,sub/d.cs, got $($cs -join ',')" }
+  if (($json -join ',') -eq 'appsettings.Development.json') { Write-Pass 'file walk: name patterns such as appsettings*.json work' }
+  else { Write-Fail "file walk: appsettings*.json matched $($json -join ',')" }
+  if ($all -contains '.github/workflows/w.yml') { Write-Pass 'file walk: includes hidden folders such as .github' }
+  else { Write-Fail 'file walk: .github/workflows/w.yml not found' }
+  if ($loop) {
+    if ($all.Count -eq 4) { Write-Pass 'file walk: does not follow folder links' }
+    else { Write-Fail "file walk: expected 4 files with a looping folder link, got $($all.Count)" }
+    [IO.Directory]::Delete((Join-Path $tree 'src/loop'))   # remove only the link, before the cleanup
+  }
+
+  $recurse = @(Select-String -Path (Join-Path $skill 'SKILL.md'), (Join-Path $skill 'references/*.md') -Pattern 'Get-ChildItem.*-Recurse' |
+    Where-Object { $_.Line -notmatch 'Do not use' })
+  if ($recurse.Count) { $recurse | ForEach-Object { "  $($_.Filename):$($_.LineNumber)" }; Write-Fail 'file walk: a search still uses Get-ChildItem -Recurse' }
+  else { Write-Pass 'file walk: no search uses Get-ChildItem -Recurse' }
+
   # --- Search patterns ------------------------------------------------------------------------
 
   $patterns = foreach ($f in 'source-review.md', 'secrets.md', 'ci-cd.md') {
@@ -84,11 +131,13 @@ try {
     })
   }
 
+  $packages = @(Get-Content -LiteralPath $inventory | Where-Object { $_ -and -not $_.StartsWith('#') }).Count
+
   function Test-Statuses([string]$Label, [string]$Want, $Rows) {
     $wrong = @($Rows | Where-Object { $_.Status -ne $Want })
-    if ($Rows.Count -ne 5) { "  expected 5 lines, got $($Rows.Count)" }
+    if ($Rows.Count -ne $packages) { "  expected $packages lines, got $($Rows.Count)" }
     $wrong | ForEach-Object { "  $($_.Name): $($_.Status)" }
-    if ($Rows.Count -eq 5 -and -not $wrong.Count) { Write-Pass "${Label}: all $Want" } else { Write-Fail "${Label}: expected all $Want" }
+    if ($Rows.Count -eq $packages -and -not $wrong.Count) { Write-Pass "${Label}: all $Want" } else { Write-Fail "${Label}: expected all $Want" }
   }
 
   function Test-Ids($Rows, [string]$Name, [string]$Want) {
@@ -103,8 +152,11 @@ try {
   Test-Ids $run1 'Newtonsoft.Json' 'GHSA-5crp-9r3c-p9vr'
   Test-Ids $run1 'security-scanner-test-no-such-package' '-'
   Test-Ids $run1 'actions/download-artifact' 'GHSA-cxww-7g56-2vh6'
+  Test-Ids $run1 'pkg:npm/lodash@4.17.20' 'GHSA-35jh-r3h4-6jhm'
+  Test-Ids $run1 'pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1' 'GHSA-jfh8-c2jp-5v3q'
   $encoded = (Test-Path -LiteralPath (Join-Path $cache 'osv/npm/%40types%2Fnode@20.0.0.json')) -and
-             (Test-Path -LiteralPath (Join-Path $cache 'osv/GitHub%20Actions/actions%2Fdownload-artifact.json'))
+             (Test-Path -LiteralPath (Join-Path $cache 'osv/GitHub%20Actions/actions%2Fdownload-artifact.json')) -and
+             (Test-Path -LiteralPath (Join-Path $cache 'osv/purl/pkg%3Anpm%2Flodash%404.17.20.json'))
   if ($encoded) { Write-Pass 'osv-cache.ps1: cache file names are percent-encoded' }
   else { Write-Fail 'osv-cache.ps1: expected percent-encoded cache file names' }
 
