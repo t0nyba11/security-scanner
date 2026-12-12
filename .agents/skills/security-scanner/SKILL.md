@@ -10,12 +10,54 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 
 ## Workflow
 
-1. Scope the target: identify whether the request is for source code, dependencies, containers, infrastructure-as-code, secrets, a commit range, or a report.
+1. Set the scope and start the coverage matrix below before running checks. Treat `$security-scanner run full scan and generate report`, "full scan" and "full review" as requests for every applicable check across all projects in the target, including working-tree and Git history secret checks. Load every reference under Review Areas for a full scan. Compare commits only when a range is requested. Honor explicit scope limits.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
 3. Gather evidence from the repository first. Use the OS-native search commands under Repository Search for discovery, then inspect the relevant code/configuration paths directly.
 4. Build the full dependency inventory first (`references/dependencies.md`), then apply the lookup mode in `references/cve-databases.md` to each resolved package independently. Public mode checks only confirmed public coordinates against the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, using the OS's built-in HTTP client. Use the bundled `scripts/osv-lookup.ps1` or `scripts/osv-lookup.sh` for the OSV package lookups. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
-6. Report confirmed findings separately from potential issues and coverage gaps.
+6. Complete the mandatory checklist before finalizing the report. Separate confirmed findings from potential issues and coverage gaps.
+
+## Mandatory completion checklist
+
+Use this checklist on every run. Update the matrix as work proceeds. A blocked check must not stop independent checks.
+
+- [ ] Record the target, revision or range, working-tree scope, lookup mode, projects, languages, manifests, deployment artifacts and exclusions. Test redaction and run secret searches before inspecting content.
+- [ ] Expand each applicable matrix row into the checks in its reference. Track each project, ecosystem and artifact separately when coverage differs. Run every applicable check, including manual validation of leads. A sample or a successful search alone cannot establish complete coverage.
+- [ ] Reconcile the inventory with the work performed. Account for every in-scope project, excluded path and unresolved dependency subtree. Try permitted fallbacks for missing tools or failed checks. Finish any remaining feasible work before reporting.
+- [ ] Reconcile dependency counts by ecosystem against the deduplicated inventory. Show counts for `ok`, `partial`, `failed`, `skipped` and unresolved or missing rows. Count only `ok` as checked. Identify each gap and its reason, grouping only items with the same reason. Preserve lookup privacy rules.
+- [ ] Verify findings against the evidence standard, separate uncertain leads, and check remediation, mappings and redaction. Cross-check the executive summary against the final matrix. Save the report and give its path.
+
+### Required coverage matrix
+
+Include this table in **every report**, including HTML equivalents, focused reviews, interrupted scans and reports with zero findings. Keep every baseline row. Replace placeholders with observed results. Add rows for individual incomplete checks so a completed check cannot hide a gap in the same area.
+
+| Check | Status | Scope and evidence (paths, tools or searches, counts) | Reason for any gap and what remains |
+| --- | --- | --- | --- |
+| Project inventory and exclusions | ... | ... | ... |
+| Source code and manual path validation | ... | ... | ... |
+| Working-tree secrets and sensitive files | ... | ... | ... |
+| Git history secrets and deleted files | ... | ... | ... |
+| Direct and transitive dependencies, lockfiles and SBOMs | ... | ... | ... |
+| Supply chain, package sources and integrity | ... | ... | ... |
+| OSV lookups and advisory applicability | ... | ... | ... |
+| GitHub Advisory Database and NVD enrichment | ... | ... | ... |
+| CISA KEV and FIRST EPSS prioritization | ... | ... | ... |
+| Container build files and base images | ... | ... | ... |
+| Image OS packages and advisory checks | ... | ... | ... |
+| Kubernetes and Helm | ... | ... | ... |
+| Infrastructure as code | ... | ... | ... |
+| CI/CD pipelines and build scripts | ... | ... | ... |
+| Commit-range comparison | ... | ... | ... |
+
+Use exactly one status per row. Give a specific reason for **every status other than Complete**. For incomplete work, identify the affected scope and the next step to close the gap. Keep evidence redacted.
+
+* **Complete** means every applicable check in the row ran across the stated scope. Cite evidence even when there were no matches.
+* **Partial** means only some checks or targets were covered. State what ran and what was missed.
+* **Not run** means no applicable work in the row was completed. Explain the blocker, such as offline mode or unavailable history.
+* **Not applicable** requires evidence that the target or prerequisite is absent, such as no Dockerfiles or no matched advisories requiring enrichment. Missing tools, inaccessible files and failed requests are coverage gaps.
+* **Out of scope** requires a specific user scope limit or an unrequested commit comparison. Never silently narrow a full scan.
+
+If any in-scope row is Partial or Not run, label the executive summary **Coverage incomplete** and list the gaps. Otherwise state **Coverage complete for the requested scope**. Never claim a full scan for a focused review. Limit any statement of no findings to the checks actually completed.
 
 ## Cross-Platform Execution
 
@@ -106,7 +148,7 @@ Default report order:
 2. Confirmed findings, highest severity first
 3. Dependency upgrades (see Dependency Findings)
 4. Potential issues or items needing confirmation
-5. Coverage: reviewed paths, tools/searches run, and important areas not reviewed
+5. Coverage matrix (mandatory, using the table and status rules above)
 6. Recommended next steps
 
 If no confirmed findings are found, say so directly and still include the Coverage section.
@@ -219,7 +261,7 @@ Report dependency advisories grouped by the fix, not one block per advisory. One
 * "Advisory severity" is the highest `severity` among the listed advisories in `advisories.tsv` (see Advisory Summary in `references/cve-databases.md`). It is the database's rating, not yours; write `Unrated` or `Unscored` as given rather than guessing.
 * "Why not a confirmed finding" gives the reason in a few words: dev or test only, not shipped in the image, vulnerable feature not used, or reachability not checked.
 * Mark KEV-listed advisories with "(KEV)" after the ID, and list them first.
-* When there are no matched advisories, write one sentence saying so, and how many packages were checked.
+* When there are no matched advisories, state how many packages were successfully checked and qualify the result with any gaps. If none were checked, say so explicitly and give the reason.
 
 ## Remediation Guidance
 
