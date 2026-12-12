@@ -134,9 +134,9 @@ All search patterns in the skill are written to work with both PowerShell `Selec
 
 ## Data sent to public databases
 
-Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private package names (packages not published on a public registry) are not sent to the vulnerability databases, and the report lists them as not checked. Public packages installed through a company proxy or mirror are still checked. The exception is the optional built-in audits: `npm audit`, `yarn npm audit`, `pnpm audit`, and `composer audit` send the project's full package list, private names included. They run against the configured registry first, and fall back to the public registry when a private registry cannot answer audit requests. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
+Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Every package name is looked up, including private packages (packages not published on a public registry). Private package names are also checked against the public registry for dependency confusion: whether the name is unclaimed or owned by someone else. The optional built-in audits (`npm audit`, `yarn npm audit`, `pnpm audit`, and `composer audit`) also send the project's full package list. They run against the configured registry first, and fall back to the public registry when a private registry cannot answer audit requests. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
 
-The cache holds only public package coordinates and the public advisory data returned for them, as the raw responses from each database in a fixed folder layout (see `references/cve-databases.md`). It is never stored in, or read from, the repository being scanned.
+The cache holds package coordinates and the public advisory data returned for them, as the raw responses from each database in a fixed folder layout (see `references/cve-databases.md`). It is never stored in, or read from, the repository being scanned.
 
 ## Sensitive data in reports
 
@@ -172,7 +172,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
 
 ## Limitations
 
-- Known-vulnerability checks cover only packages with a known resolved version that are published to public registries. Vendored code, binaries, and private packages are not checked.
+- Known-vulnerability checks need a known resolved version. Vendored code and binaries are not checked. Private packages are checked, but public databases rarely have advisories for them.
 - OS packages in RHEL-based images (UBI, Rocky, Alma) are not checked unless you approve running `rpm -qa` inside the image.
 - There is no static analysis tool. Code review relies on pattern searches and manual tracing, so it can miss issues that a dedicated SAST tool would find, and the agent assesses whether a vulnerable function is actually used by searching the code, not by full reachability analysis.
 - Unauthenticated rate limits apply (for example, NVD allows about 5 requests per 30 seconds). Large dependency trees take longer on the first run; later runs reuse the local cache.

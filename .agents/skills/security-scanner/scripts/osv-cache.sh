@@ -12,8 +12,7 @@
 # advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
 # lines starting with # are skipped.
 #
-# Put only public package coordinates in the inventory. Never include private packages: this script
-# sends every line to api.osv.dev.
+# Every line is sent to api.osv.dev, private package names included.
 #
 # Packages that need a query are first sent to OSV /v1/querybatch, up to --batch-size per request.
 # Packages with no advisories are cached as {} straight away; only packages with advisories are then
@@ -49,7 +48,7 @@ while [ $# -gt 0 ]; do
     --batch-size) batch_size=$2; shift 2 ;;
     --refresh) refresh=1; shift ;;
     --offline) offline=1; shift ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
     -*) echo "Unknown option: $1" >&2; exit 2 ;;
     *) break ;;
   esac

@@ -33,6 +33,7 @@ The NIST controls show which control family a finding relates to. They are not a
 | Unsafe deserialization | CWE-502 | A08:2025 Software or Data Integrity Failures | SI-10 |
 | Download or execution without integrity check (for example `curl \| sh`, unpinned image digest) | CWE-494 | A08:2025 Software or Data Integrity Failures | SI-7, CM-14 |
 | Untrusted code in build or CI (unpinned third-party actions, `pull_request_target` checkout of PR code) | CWE-829 | A08:2025 Software or Data Integrity Failures | SR-3, SI-7 |
+| Dependency confusion (internal package name unclaimed, or owned by someone else, on the public registry) | CWE-829 | A08:2025 Software or Data Integrity Failures | SR-3, SR-11 |
 | XML external entity (XXE) | CWE-611 | A02:2025 Security Misconfiguration | SI-10, CM-6 |
 | Permissive CORS | CWE-942 | A02:2025 Security Misconfiguration | AC-4, CM-6 |
 | Cookie without `Secure` flag | CWE-614 | A02:2025 Security Misconfiguration | SC-8, CM-6 |

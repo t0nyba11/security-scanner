@@ -157,7 +157,7 @@ Do not report:
 
 * Vulnerable dependencies that are not present in a lockfile, installed manifest, image, or SBOM
 * Dependency CVEs without considering whether the vulnerable feature or version range applies
-* Private or internal packages as "no known vulnerabilities": they are never sent to public databases, so list them under Coverage as not checked
+* Private packages as "no known vulnerabilities" when OSV returns nothing: say "no public advisories", because public databases rarely cover unpublished code
 * Test fixtures, examples, mocks, or documentation snippets as production vulnerabilities unless they are shipped or deployed
 * Secrets-looking strings without checking their redacted context (see `references/secrets.md` for how to classify them)
 * Missing web controls on non-web services

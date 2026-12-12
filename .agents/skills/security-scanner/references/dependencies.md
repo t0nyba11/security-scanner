@@ -17,11 +17,37 @@ Before looking up any vulnerabilities, build one complete inventory of every dep
 
 ### Public or Private
 
-Decide by whether the package is published on the public registry, not by which feed served it. Company feeds (Artifactory, Azure Artifacts, Nexus, GitHub Packages) usually proxy the public registry, so most packages installed through them are public and must be looked up.
+Every package goes through the vulnerability lookup, public or private. Record which it is anyway, because private packages need the dependency-confusion check below and their lookup results mean something different.
+
+Decide by whether the package is published on the public registry, not by which feed served it. Company feeds (Artifactory, Azure Artifacts, Nexus, GitHub Packages) usually proxy the public registry, so most packages installed through them are public.
 
 * **Public:** any package published on the ecosystem's public registry (npmjs.com, nuget.org, PyPI, Maven Central, crates.io, rubygems.org, Packagist, proxy.golang.org), including ones installed through a proxy or mirror.
 * **Private:** packages in a scope or namespace that only the company publishes (for example an npm scope mapped to a private registry in `.npmrc`, or a Go module path matching `GOPRIVATE`), workspace and path dependencies, `git` dependencies, and packages from a registry that hosts only internal packages.
-* **Unsure:** look it up. A name OSV does not know returns no advisories, so the lookup costs nothing.
+
+A private package with no OSV results has "no public advisories", not "no known vulnerabilities": public databases rarely cover code that was never published.
+
+### Dependency Confusion
+
+A private package is at risk when a build could install a public package with the same name instead of the internal one. For each private package from npm, PyPI, NuGet, RubyGems, crates.io, or Packagist, check whether the name exists on the public registry:
+
+| Ecosystem | Public registry check (HTTP 404 means the name is unclaimed) |
+| --- | --- |
+| npm | `https://registry.npmjs.org/<name>` (scoped: `https://registry.npmjs.org/@scope%2Fname`) |
+| PyPI | `https://pypi.org/pypi/<name>/json` |
+| NuGet | `https://api.nuget.org/v3-flatcontainer/<lowercase id>/index.json` |
+| RubyGems | `https://rubygems.org/api/v1/gems/<name>.json` |
+| crates.io | `https://crates.io/api/v1/crates/<name>` (send a `User-Agent` header) |
+| Packagist | `https://repo.packagist.org/p2/<vendor>/<package>.json` |
+
+Use `Invoke-WebRequest -Method Head` in PowerShell or `curl -s -o /dev/null -w '%{http_code}'` in Bash. Skip Maven (group IDs on Maven Central require proof of domain ownership), Go (module paths are URLs), and workspace or path packages that are never resolved from a registry.
+
+Then decide whether the build could pick the public package, and report:
+
+* **Name exists publicly and the package there is not the company's:** potential issue, High. Someone else owns the name, and any resolver that checks the public registry may install their code. Say who publishes it if the registry shows it.
+* **Name unclaimed, and the build could fall back to the public registry** (an unscoped name served through a proxy that merges public and internal packages, a `pip --extra-index-url`, a NuGet config without package source mapping, or a Bundler `source` block missing): potential issue, Medium. Anyone can publish that name and have it installed. Recommend claiming the name with a placeholder package, a scope the company owns, or package source mapping.
+* **Scoped or mapped so it can only come from the private registry** (an npm scope mapped in `.npmrc` to a scope the company also owns on npmjs.com, NuGet package source mapping, a Composer repository with `canonical: true`): not a finding. Note it in Coverage.
+
+Map these findings with the "Dependency confusion" row in `references/mappings.md`.
 
 ## Review Notes
 
@@ -41,7 +67,7 @@ Run each audit against the project's configured registry first. If the project i
 | .NET | `dotnet list package --vulnerable --include-transitive --source https://api.nuget.org/v3/index.json` |
 | Composer | `composer audit` uses packagist.org advisories unless the project disables packagist.org; if it does, record the audit as skipped |
 
-Private packages get no results from the public source, which is expected. Do not edit the project's registry configuration files to do this; use the command-line options above. Record in Coverage which source each audit used.
+Private packages usually get no results from the public source, which is expected. Do not edit the project's registry configuration files to do this; use the command-line options above. Record in Coverage which source each audit used.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 

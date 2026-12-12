@@ -12,8 +12,7 @@ Use OSV ecosystem names (see references/cve-databases.md). Leave the version emp
 advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
 lines starting with # are skipped.
 
-Put only public package coordinates in the inventory. Never include private packages: this script
-sends every line to api.osv.dev.
+Every line is sent to api.osv.dev, private package names included.
 
 Packages that need a query are first sent to OSV /v1/querybatch, up to -BatchSize per request.
 Packages with no advisories are cached as {} straight away; only packages with advisories are then
