@@ -21,7 +21,7 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
-Check the finished inventory for known vulnerabilities using the local cache and public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed.
+Check the finished inventory for known vulnerabilities using the local cache and public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed. If an audit reports an advisory that the database lookup missed, check it the same way as any other match before reporting it.
 
 When listing commands, prefer language-native commands that are the same across Windows and Linux. If a command uses shell-specific syntax, provide separate PowerShell and Bash examples.
 
@@ -55,9 +55,41 @@ Review:
 Inventory commands when the toolchain is present:
 
 * Base image name, tag, and digest from the `FROM` lines
-* Installed OS packages, if the image is available locally: `docker run --rm --entrypoint cat <image> /var/lib/dpkg/status` (Debian/Ubuntu), `/lib/apk/db/installed` (Alpine), or `rpm -qa` (RHEL-based)
-* `/etc/os-release` from the image, to pick the OSV distro ecosystem (e.g. `Debian:12`, `Alpine:v3.19`)
+* Installed OS packages, if the image is already available locally (see below)
 * Language packages copied into the final stage: inspect their lockfiles as for the matching ecosystem
+
+Read the image's files without running it. Never use `docker run` on the image under review: that executes code from the image, which may be untrusted. `docker create` makes a stopped container without starting it, and `docker cp` copies files out of it. The trailing `none` is a placeholder command that never runs; it lets `docker create` work on images that define no command. Copy into a scratch directory, not the repository.
+
+PowerShell:
+
+```powershell
+$out = '<scratch>\image-files'
+New-Item -ItemType Directory -Force $out | Out-Null
+$id = docker create <image> none
+docker cp -L "${id}:/etc/os-release" "$out\os-release"
+docker cp "${id}:/var/lib/dpkg/status" "$out\dpkg-status"           # Debian/Ubuntu
+docker cp "${id}:/var/lib/dpkg/status.d" "$out\dpkg-status.d"       # distroless (one file per package)
+docker cp "${id}:/lib/apk/db/installed" "$out\apk-installed"        # Alpine
+docker rm $id
+```
+
+Bash:
+
+```bash
+out=<scratch>/image-files
+mkdir -p "$out"
+id=$(docker create <image> none)
+docker cp -L "$id:/etc/os-release" "$out/os-release"
+docker cp "$id:/var/lib/dpkg/status" "$out/dpkg-status"             # Debian/Ubuntu
+docker cp "$id:/var/lib/dpkg/status.d" "$out/dpkg-status.d"         # distroless (one file per package)
+docker cp "$id:/lib/apk/db/installed" "$out/apk-installed"          # Alpine
+docker rm "$id"
+```
+
+* Only the copy that matches the image's distro will succeed; errors for the others are expected.
+* Use `os-release` (`ID` and `VERSION_ID`) to pick the OSV distro ecosystem, for example `Debian:12` or `Alpine:v3.19`.
+* In dpkg status files, take `Package`, `Version`, and `Source` (when present, the source package name is what OSV expects). In the apk database, take the `P:` (name) and `V:` (version) lines.
+* RHEL-based images keep installed packages in an RPM database that OS tools cannot read. Listing them needs `rpm -qa` run inside the image, which executes the image's code. Ask the user before doing that; otherwise record the OS packages as not checked in Coverage.
 
 ### Java
 
@@ -103,3 +135,71 @@ Inventory commands when the toolchain is present:
 * `poetry show --tree`
 * `uv pip tree`
 * Without these, read `poetry.lock`, `Pipfile.lock`, `uv.lock`, or fully pinned `requirements*.txt` directly
+
+### Go
+
+Review:
+
+* `go.mod`, `go.sum`, `go.work`, `vendor/modules.txt`
+* `replace` directives, especially those pointing to local paths or forks
+* `GOPRIVATE`, `GONOSUMDB`, and `GOFLAGS` settings in CI files or documentation, which show which module paths are private
+* The `go` and `toolchain` lines, which set the Go version whose standard library is compiled in
+
+Inventory commands when the toolchain is present:
+
+* `go list -m all`, with the module proxy turned off so it uses only the local module cache and sends no module paths over the network: `$env:GOPROXY = 'off'; go list -m all` (PowerShell) or `GOPROXY=off go list -m all` (Bash). If it fails because modules are not in the local cache, use the fallback below.
+* `go version`, for the toolchain version when `go.mod` has no `toolchain` line
+* Without Go, read the `require` blocks in `go.mod`. For modules declaring `go 1.17` or later, `go.mod` lists every module the build needs, including indirect ones. For older modules, record transitive dependencies as unresolved in Coverage.
+* Do not build the inventory from `go.sum`: it also lists versions that the build does not select, which causes false positives.
+* Add the standard library as package `stdlib` with the Go version from the `toolchain` line, or from `go version`, without the `v` prefix.
+* Treat modules matching `GOPRIVATE` patterns, and `replace` targets that are local paths, as private.
+
+### PHP
+
+Review:
+
+* `composer.json`, `composer.lock`
+* `packages` (runtime) vs `packages-dev` in the lockfile
+* `repositories` entries (`vcs`, `path`, `composer` pointing at a private Satis or Private Packagist server), which mark packages as private
+
+Inventory commands when the toolchain is present:
+
+* `composer show --locked` (add `--no-dev` to see runtime packages only)
+* Without Composer, read `composer.lock` directly: each entry in `packages` and `packages-dev` has `name` and `version`
+* `composer audit --locked` (*built-in audit*)
+
+### Ruby
+
+Review:
+
+* `Gemfile`, `Gemfile.lock`, `*.gemspec`
+* `GEM` sections with `remote: https://rubygems.org/` (public) vs other remotes, `GIT` sections, and `PATH` sections (private or local)
+* Gem groups (`:development`, `:test`) in the `Gemfile`
+
+Inventory commands when the toolchain is present:
+
+* `bundle list`
+* Without Bundler, read the `specs:` lists under each `GEM` section of `Gemfile.lock` directly
+* Remove platform suffixes from versions before lookup, for example `1.15.4-x86_64-linux` becomes `1.15.4`
+
+### Rust
+
+Review:
+
+* `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`
+* `[dev-dependencies]` and `[build-dependencies]` vs `[dependencies]`
+* Alternative registries and `git` or `path` dependencies
+
+Inventory commands when the toolchain is present:
+
+* `cargo tree --locked -e normal` (runtime dependencies only; drop `-e normal` to include build and dev dependencies)
+* Without Cargo, read the `[[package]]` entries in `Cargo.lock` directly: each has `name`, `version`, and `source`
+* A `source` of `registry+https://github.com/rust-lang/crates.io-index` (or `sparse+https://index.crates.io/`) is public crates.io. Treat entries with any other registry or a `git+` source as private. Entries with no `source` are workspace or path crates: do not look them up.
+
+### GitHub Actions
+
+Third-party actions referenced by workflows are dependencies too, and OSV has advisories for them.
+
+* Collect every `uses: owner/repo@ref` and `uses: owner/repo/path@ref` from `.github/workflows/*.yml` and `.github/actions/*/action.yml`. Skip local actions (`uses: ./...`) and container actions (`uses: docker://...`, which are checked as images).
+* Add each to the inventory with ecosystem `GitHub Actions`, name `owner/repo`, and the version rules in `references/cve-databases.md`.
+* Pinning and other pipeline risks are covered in `references/ci-cd.md`.

@@ -8,7 +8,7 @@ The skill is a set of instructions for an AI coding agent. It ships no scanners.
 
 - **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, and Java.
 - **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Values are viewed only through a redaction filter, so they never enter the agent's context.
-- **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, and Docker, plus lockfile drift, unpinned versions, and unsafe package sources.
+- **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, and GitHub Actions, plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
 - **Pull request review:** new or worsened risk introduced by the change, kept separate from pre-existing issues. Works from a local checkout of a pull request the user names; pull request content is treated as untrusted, and fork pull requests need the user's confirmation first. Inline comments are preferred for localized, actionable issues. Speculative or low-confidence concerns do not get blocking comments.
@@ -21,6 +21,9 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
 .agents/skills/security-scanner/
 ├── SKILL.md                    # Main instructions: workflow, evidence standard, severity, report format
 ├── agents/openai.yaml          # Display name and invocation policy for agents that read this file
+├── scripts/                    # OSV lookups through the local cache (PowerShell and Bash, OS tools only)
+│   ├── osv-cache.ps1
+│   └── osv-cache.sh
 └── references/                 # Loaded only when the review scope needs them
     ├── source-review.md        # Application code: sources and sinks to search for, per language
     ├── secrets.md              # Secret patterns, files to inspect, git history checks
@@ -115,8 +118,8 @@ The skill uses only tools that ship with the operating system, and it never inst
   - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
   - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
-  - The project's package manager (`dotnet`, `npm`, `pnpm`, `yarn`, `mvn`, `gradle`, `pip`, `poetry`, `uv`), to resolve exact dependency versions. Without one, the agent reads lockfiles directly.
-  - `docker`, to read installed OS packages inside a container image. Without it, only the `FROM` tag and digest are checked.
+  - The project's package manager (`dotnet`, `npm`, `pnpm`, `yarn`, `mvn`, `gradle`, `pip`, `poetry`, `uv`, `go`, `composer`, `bundle`, `cargo`), to resolve exact dependency versions. Without one, the agent reads lockfiles directly. Built-in audits (`npm audit`, `yarn npm audit`, `pnpm audit`, `composer audit`, `dotnet list package --vulnerable`) are used as an optional cross-check.
+  - `docker`, to read installed OS packages from a local container image. Files are copied out with `docker create` and `docker cp`; the image is never run. Without Docker, only the `FROM` tag and digest are checked.
   - A `GITHUB_TOKEN` environment variable, for a higher GitHub Advisory API rate limit.
 
 All search patterns in the skill are written to work with both PowerShell `Select-String` and `grep -E`.
@@ -125,7 +128,7 @@ All search patterns in the skill are written to work with both PowerShell `Selec
 
 Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent either, because they can reveal internal project names and invite dependency-confusion attacks. The report lists them as not checked. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
 
-The cache holds only public package coordinates and the public advisory data returned for them. It is never stored in, or read from, the repository being scanned.
+The cache holds only public package coordinates and the public advisory data returned for them, as the raw responses from each database in a fixed folder layout (see `references/cve-databases.md`). It is never stored in, or read from, the repository being scanned.
 
 ## Sensitive data in reports
 

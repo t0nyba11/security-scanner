@@ -26,6 +26,8 @@ A finding needs both parts: untrusted input or code, and a job with secrets or w
 | Poisoned caches and artifacts (CWE-829) | `actions/cache` or `download-artifact` in privileged workflows that restore data produced by pull request runs, then execute or trust it. |
 | Cloud OIDC trust (CWE-863) | `id-token: write` jobs, and cloud trust policies in IaC that accept any repository, branch, or environment (wildcard `sub` claim such as `repo:org/*`). |
 
+Actions with published advisories are vulnerable dependencies. Add every `uses:` action to the dependency inventory as described under GitHub Actions in `references/dependencies.md`, so they are checked against OSV with everything else.
+
 Search patterns for GitHub Actions, to use with the search commands in `SKILL.md`:
 
 * Privileged triggers: `pull_request_target|workflow_run`

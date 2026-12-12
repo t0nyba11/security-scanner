@@ -13,7 +13,7 @@ Treat vulnerability database matches, dependency advisories, and pattern matches
 1. Scope the target: identify whether the request is for source code, dependencies, containers, infrastructure-as-code, secrets, a pull request, or a report.
 2. Inventory the project: identify languages, frameworks, package managers, lockfiles, build files, deployment files, authentication boundaries, data stores, and exposed entry points.
 3. Gather evidence from the repository first. Use the OS-native search commands under Repository Search for discovery, then inspect the relevant code/configuration paths directly.
-4. Build the full dependency inventory first (`references/dependencies.md`), then check it against the local vulnerability cache and the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, querying online with the OS's built-in HTTP client only for what the cache does not already hold or holds out of date. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
+4. Build the full dependency inventory first (`references/dependencies.md`), then check it against the local vulnerability cache and the public databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) as described in `references/cve-databases.md`, querying online with the OS's built-in HTTP client only for what the cache does not already hold or holds out of date. Use the bundled `scripts/osv-cache.ps1` or `scripts/osv-cache.sh` for the OSV package lookups, so that every run reads and writes the cache in the same layout. Do not install or require third-party scanners. Package-manager commands that ship with the project's toolchain (for example `npm ls` or `dotnet list package`) may be used to resolve the dependency inventory.
 5. Validate findings manually. Confirm the vulnerable source, sink, missing control, misconfiguration, dependency applicability, or reachable code path before reporting a firm issue.
 6. Report confirmed findings separately from potential issues and coverage gaps.
 
@@ -126,7 +126,8 @@ Reports, pull request comments, and chat output are shared more widely than the 
 * Never copy personal data (names, email addresses, government IDs, financial or health data, and similar) from code, fixtures, logs, databases, or data files. Describe the field instead, for example "SSN column written to the application log in plaintext".
 * Read data files and logs only as far as needed to confirm a finding.
 * When quoting code as evidence, replace any embedded secret or personal data with a placeholder such as `<REDACTED>`.
-* Send nothing from the repository to outside services except what `references/cve-databases.md` allows (package coordinates and advisory IDs).
+* Send nothing from the repository to outside services except what `references/cve-databases.md` allows (package coordinates and advisory IDs), and what the toolchain's built-in audits send.
+* Never execute a container image under review. Read its files with `docker create` and `docker cp` as described in `references/dependencies.md`.
 
 ## Severity
 
