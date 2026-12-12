@@ -17,7 +17,9 @@ Secret values must not enter the session at all, not only the report. Anything p
 
 ## Redacted View
 
-Use this filter for every look at a matched line, a config file, or a file at an old commit. It prints key names and structure, and replaces values with `[REDACTED]`, or with `[PLACEHOLDER]` when the whole value is an environment-variable reference (`${VAR}`, `$VAR`, `%VAR%`), a template (`{{ ... }}`), an angle-bracket placeholder (`<your-key>`), `changeme`, or `xxxx`. It also redacts any run of 20 or more token characters, quoted strings on lines that are not assignments, and credentials in URLs.
+Use this filter for every look at a matched line, a config file, or a file at an old commit. It prints key names and structure, and replaces values with `[REDACTED]`, or with `[PLACEHOLDER]` when the whole value is an environment-variable reference (`${VAR}`, `$VAR`, `%VAR%`), a template (`{{ ... }}`), an angle-bracket placeholder (`<your-key>`), `changeme`, or `xxxx`. It also redacts any run of 20 or more token characters, quoted strings on lines that are not assignments, XML element text (`<password>...</password>`), the word after `password` or `passwd` (`.netrc` style), credentials in URLs, and the indented lines of a YAML block value (`key: |` or `key: >`) under a key whose name suggests a secret.
+
+The filter keeps track of YAML blocks across lines, so always run it over the whole file or whole piped text, even when you only need a few lines. `Show-Redacted` and `show_redacted` do this for you.
 
 The filter is deliberately aggressive: long key names and some code may also show as `[REDACTED]`. Do not weaken it, and do not work around it to see a value. If the redacted view is not enough to classify a match, report it as a potential issue and ask the owner to confirm.
 
@@ -30,45 +32,97 @@ function Format-Redacted([string]$Line) {
   $placeholder = '["'']?(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|<[^>]*>|\{\{[^}]*\}\}|changeme|x{4,}|your[-_A-Za-z]*)["'']?[,;]?[ \t]*$'
   if ($Line -match ($key + $placeholder)) { return $Matches[1] + '[PLACEHOLDER]' }
   if ($Line -match $key) { return $Matches[1] + '[REDACTED]' }
-  $Line -replace '"[^"]*"', '"[REDACTED]"' -replace "'[^']*'", "'[REDACTED]'" -replace '://[^/@ \t]+@', '://[REDACTED]@'
+  $Line -replace '>[^<]+</', '>[REDACTED]</' -replace '(password|passwd)[ \t]+[^ \t]+', '$1 [REDACTED]' `
+    -replace '"[^"]*"', '"[REDACTED]"' -replace "'[^']*'", "'[REDACTED]'" -replace '://[^/@ \t]+@', '://[REDACTED]@'
+}
+
+# Whole file or piped text: also hides YAML block values under secret-like keys
+function Format-RedactedText {
+  begin {
+    $block = -1
+    $blockKey = '^[ \t-]*["'']?[A-Za-z0-9_.-]*(pass|pwd|secret|token|key|cred|auth|cert|private|conn|dsn|sig)[A-Za-z0-9_.-]*["'']?[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*$'
+  }
+  process {
+    $text = [string]$_
+    $indent = $text.Length - $text.TrimStart(' ').Length
+    if ($block -ge 0) {
+      if ($text.Trim() -eq '') { return $text }
+      if ($indent -gt $block) { return (' ' * $indent) + '[REDACTED]' }
+      $block = -1
+    }
+    if ($text -match $blockKey) { $block = $indent }
+    Format-Redacted $text
+  }
 }
 
 # Two lines either side of a match
 function Show-Redacted([string]$Path, [int]$Line, [int]$Context = 2) {
-  $lines = @(Get-Content -LiteralPath $Path)
+  $lines = @(Get-Content -LiteralPath $Path | Format-RedactedText)
   $from = [Math]::Max(1, $Line - $Context); $to = [Math]::Min($lines.Count, $Line + $Context)
-  foreach ($n in $from..$to) { '{0}:{1}: {2}' -f $Path, $n, (Format-Redacted $lines[$n - 1]) }
+  foreach ($n in $from..$to) { '{0}:{1}: {2}' -f $Path, $n, $lines[$n - 1] }
 }
 
-# Whole file: Get-Content -LiteralPath <file> | ForEach-Object { Format-Redacted $_ }
+# Whole file: Get-Content -LiteralPath <file> | Format-RedactedText
 ```
 
 Bash (define once per session):
 
 ```bash
+REDACT_AWK=$(cat <<'EOF'
+{
+  match($0, /^ */); ind = RLENGTH
+  if (inblock) {
+    if ($0 ~ /^[ \t]*$/) { print; next }
+    if (ind > hdr) { printf "%s[REDACTED]\n", substr($0, 1, ind); next }
+    inblock = 0
+  }
+  if (tolower($0) ~ /^[ \t-]*["']?[a-z0-9_.-]*(pass|pwd|secret|token|key|cred|auth|cert|private|conn|dsn|sig)[a-z0-9_.-]*["']?[ \t]*:[ \t]*[|>][-+0-9]*[ \t]*$/) { inblock = 1; hdr = ind }
+  print
+}
+EOF
+)
 REDACT_SED=$(cat <<'EOF'
 s#[A-Za-z0-9+/_-]{20,}#[REDACTED]#g
+t reset
+:reset
 s#^([[:blank:]-]*(export[[:blank:]]+)?["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[[:blank:]]*[:=][[:blank:]]*)["']?(\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%|<[^>]*>|\{\{[^}]*\}\}|changeme|xxxx+|your[-_A-Za-z]*)["']?[,;]?[[:blank:]]*$#\1[PLACEHOLDER]#
 t
 s#^([[:blank:]-]*(export[[:blank:]]+)?["']?[A-Za-z_][A-Za-z0-9_.-]*["']?[[:blank:]]*[:=][[:blank:]]*).*$#\1[REDACTED]#
 t
+s#>[^<]+</#>[REDACTED]</#g
+s#(password|passwd)[[:blank:]]+[^[:blank:]]+#\1 [REDACTED]#g
 s#"[^"]*"#"[REDACTED]"#g
 s#'[^']*'#'[REDACTED]'#g
 s#://[^/@[:blank:]]+@#://[REDACTED]@#g
 EOF
 )
-redact() { sed -E "$REDACT_SED"; }
+redact() { awk "$REDACT_AWK" | sed -E "$REDACT_SED"; }
 
 # Two lines either side of a match: show_redacted FILE LINE
 show_redacted() {
   from=$(( $2 > 2 ? $2 - 2 : 1 ))
-  sed -n "${from},$(( $2 + 2 ))p" "$1" | redact
+  redact < "$1" | sed -n "${from},$(( $2 + 2 ))p"
 }
 
 # Whole file: redact < FILE
 ```
 
-The Bash filter is case-sensitive, so `CHANGEME` shows as `[REDACTED]`; treat that as a placeholder only if the key and file also suggest it.
+The Bash filter is case-sensitive, so `CHANGEME` shows as `[REDACTED]`; treat that as a placeholder only if the key and file also suggest it. Its `.netrc` rule matches lowercase `password` and `passwd` only, which is how `.netrc` files are written.
+
+### Check the Filter
+
+After defining the filter, run it once on these fake lines. No output line may contain `Hunter2pw`. If one does, the filter is broken in this shell: stop, do not view credential-bearing files, and record the secrets review as not completed in Coverage.
+
+```
+password: Hunter2pw
+key=Hunter2pw;other=abcdefghijklmnopqrstuvwxyz
+<password>Hunter2pw</password>
+machine example.com login bob password Hunter2pw
+db_password: |
+  Hunter2pw
+```
+
+PowerShell: `$t = @(<the lines above, quoted>); $t | Format-RedactedText`. Bash: `printf '%s\n' <the lines above, quoted> | redact`.
 
 ## Search Commands
 
@@ -133,6 +187,7 @@ Check these files even if no pattern matched, because secrets in them are often 
 * `*.tfvars`
 * `docker-compose*.yml`, Kubernetes `Secret` manifests (base64 is encoding, not encryption), Helm `values*.yaml`
 * `.npmrc`, `.yarnrc.yml`, `NuGet.config`, `pip.conf`, `.pypirc`, `settings.xml` (Maven)
+* `.netrc`, `_netrc`, `.git-credentials`
 * CI files: `.github/workflows/*.yml`, `.gitlab-ci.yml`, `Jenkinsfile`
 
 Do not open these at all; record only that they exist and whether git tracks them (`git ls-files -- <path>`):
@@ -185,7 +240,7 @@ git branch -r --contains <commit>
 Inspect a flagged commit with `git show <commit> --stat` first. Do not run `git show <commit>` or `git log -p` unfiltered: they print the secret. To see the relevant file at that commit, pipe it through the redaction filter:
 
 ```powershell
-git show "<commit>:<path>" | ForEach-Object { Format-Redacted $_ }
+git show "<commit>:<path>" | Format-RedactedText
 ```
 
 ```bash

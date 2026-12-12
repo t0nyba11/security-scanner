@@ -23,6 +23,8 @@ There is no SAST tool. Find candidate code with the search patterns below, then 
 
 A pattern match is a lead, not a finding. Many matches are safe uses (a parameterized query, a constant command, a trusted URL). Report only paths you have traced.
 
+This reference has patterns for C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP. For any other language in scope, map entry points and sinks by reading the code, and say in Coverage that no search patterns were available for it.
+
 Run the searches with the PowerShell or Bash commands in `SKILL.md`. Use `-Include` / `--include` to limit each search to the language's file types. Each pattern is on its own line so it can be copied as is. Patterns are portable between `Select-String` and `grep -E`. Unless a pattern says otherwise, search case-sensitively.
 
 ## C# / .NET
@@ -166,4 +168,66 @@ Authorization surface:
   `DirContext|InitialDirContext|\.search\(`
 
 Notes: JPA named parameters (`:name`) and `PreparedStatement` placeholders (`?`) are parameterized. String concatenation into `createQuery` or `createStatement` is not.
+
+## Go
+
+File types: `*.go`, `*.tmpl`, `*.gohtml`
+
+Untrusted sources:
+`r\.(URL\.Query|FormValue|PostFormValue|Form|PostForm|Header|Body|Cookie|MultipartForm)|c\.(Query|Param|PostForm|FormValue|GetHeader|Cookie|Bind|ShouldBind)|mux\.Vars\(|chi\.URLParam\(|os\.Args`
+
+Authorization surface:
+`HandleFunc\(|\.Handle\(|\.(GET|POST|PUT|PATCH|DELETE|Group|Use)\(|\.(Get|Post|Put|Patch|Delete|Route)\(`
+
+* **SQL injection (CWE-89)** (check for `fmt.Sprintf` or `+` building the query)
+  `\.(Query|QueryRow|Exec)(Context)?\(|\.Raw\(|\.Where\(fmt\.Sprintf`
+* **Command injection (CWE-78)**
+  `exec\.Command(Context)?\(|syscall\.Exec`
+* **Path traversal (CWE-22)** (including archive extraction, "zip slip")
+  `os\.(Open|OpenFile|ReadFile|WriteFile|Create|Remove|RemoveAll)\(|filepath\.Join\(|http\.ServeFile\(|zip\.OpenReader|tar\.NewReader`
+* **SSRF (CWE-918)**
+  `http\.(Get|Post|Head|NewRequest|NewRequestWithContext)\(|\.Do\(`
+* **XSS (CWE-79)**
+  `template\.(HTML|JS|URL|HTMLAttr|CSS)\(|"text/template"`
+* **Certificate validation (CWE-295)**
+  `InsecureSkipVerify: *true`
+* **Weak cryptography or randomness (CWE-327, CWE-338)** (`math/rand` is only a finding for tokens, passwords, or keys)
+  `crypto/(md5|sha1|des|rc4)|"math/rand"`
+* **Open redirect (CWE-601)**
+  `http\.Redirect\(|c\.Redirect\(`
+* **Unsafe deserialization (CWE-502)**
+  `encoding/gob|yaml\.Unmarshal\(.*interface`
+
+Notes: `database/sql` placeholders (`?`, `$1`) are parameterized; `fmt.Sprintf` or concatenation into the query string is not. `html/template` escapes output by context; converting a value to `template.HTML` (or the other `template.*` types) turns that off, and `text/template` never escapes.
+
+## PHP
+
+File types: `*.php`, `*.phtml`, `*.inc`, `*.twig`
+
+Untrusted sources:
+`\$_(GET|POST|REQUEST|COOKIE|FILES|SERVER)|php://input|\$request->(input|get|query|post|all|file|header|cookie)\(|Request::(input|get|all|query)\(`
+
+Authorization surface:
+`Route::(get|post|put|patch|delete|any|match|resource)\(|->middleware\(|#\[Route\(|@Route\(|IsGranted|denyAccessUnlessGranted|Gate::`
+
+* **SQL injection (CWE-89)**
+  `mysqli_query\(|->query\(|DB::(raw|select|statement|unprepared)\(|(where|select|orderBy|having)Raw\(|->exec\(`
+* **Command injection (CWE-78)** (also look for the backtick operator)
+  `(exec|shell_exec|system|passthru|popen|proc_open|pcntl_exec)\(`
+* **Code injection (CWE-94)**
+  `eval\(|assert\(|create_function\(|call_user_func(_array)?\(|preg_replace\(.*/e`
+* **File inclusion and path traversal (CWE-98, CWE-22)**
+  `(include|require)(_once)?[ (]+.*\$|file_get_contents\(|fopen\(|readfile\(|file_put_contents\(|unlink\(|move_uploaded_file\(`
+* **Unsafe deserialization (CWE-502)**
+  `unserialize\(|phar://`
+* **SSRF (CWE-918)**
+  `curl_init\(|CURLOPT_URL|file_get_contents\( *\$|Http::(get|post|put|send)\(`
+* **XSS (CWE-79)** (Blade `{!! !!}` and Twig `|raw` turn escaping off)
+  `echo +\$|print +\$|<\?= *\$|\{!!|[|] *raw`
+* **Certificate validation (CWE-295)**
+  `CURLOPT_SSL_VERIFYPEER, *(false|0)|CURLOPT_SSL_VERIFYHOST, *(false|0)|verify_peer.*false`
+* **Weak cryptography or randomness (CWE-327, CWE-338)** (use `password_hash` for passwords, `random_bytes` for tokens)
+  `md5\(|sha1\(|[^_]rand\(|mt_rand\(|crypt\(`
+
+Notes: PDO and mysqli prepared statements with bound parameters are safe. Laravel's query builder and Eloquent are parameterized except for the `*Raw` methods and `DB::raw`. Blade `{{ }}` and Twig output are escaped by default.
 

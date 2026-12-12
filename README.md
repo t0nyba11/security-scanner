@@ -6,7 +6,7 @@ The skill is a set of instructions for an AI coding agent, plus two small script
 
 ## What it does
 
-- **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, and Java.
+- **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP.
 - **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Values are viewed only through a redaction filter, so they never enter the agent's context.
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, and GitHub Actions, plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
@@ -120,7 +120,7 @@ The skill uses only tools that ship with the operating system, and it never inst
 
 - **Required:** tools that ship with the OS:
   - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`). The lookup script runs with `-ExecutionPolicy Bypass`; if Group Policy blocks scripts, the agent makes the API calls directly instead.
-  - Linux/macOS: `bash`, `curl`, `grep`, `sed`, `cut`, `paste`, `stat`, and `date`.
+  - Linux/macOS: `bash`, `curl`, `grep`, `sed`, `awk`, `cut`, `paste`, `stat`, and `date`.
   - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
   - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
@@ -152,7 +152,9 @@ Reports follow this order:
 
 Each finding includes a title, severity (Critical, High, Medium, Low, Info), confidence (High, Medium, Low), CWE / OWASP / NIST category, affected files and lines, evidence, a potential exploit scenario, suggested remediation, and how to validate the fix. See `SKILL.md` for the full format.
 
-Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using the table in `references/mappings.md`. Reports can be written as Markdown or HTML.
+Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using the table in `references/mappings.md`.
+
+Reports are written in Markdown, or HTML on request, to a path you name or to the agent's scratch directory. They are not written into the scanned repository unless you ask.
 
 ## Limitations
 

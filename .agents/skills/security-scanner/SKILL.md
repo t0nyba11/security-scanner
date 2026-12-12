@@ -90,7 +90,8 @@ Then review it:
 
 ## Security Reporting
 
-* Generate Markdown and HTML reports
+* Write the report in Markdown, or in HTML if the user asks for it. Produce one format, not both.
+* Save the report to a path the user names. Otherwise save it in the scratch directory and tell the user the full path. Never write a report inside the repository being scanned unless the user asks, because a report there is one commit away from publishing its findings.
 * Map each finding to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 using `references/mappings.md`. Do not use OWASP 2021 numbering. If a CWE has no OWASP 2025 category, write `OWASP: not mapped`.
 
 Default report order:
