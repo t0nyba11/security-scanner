@@ -2,14 +2,14 @@
 
 An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, and infrastructure-as-code (IaC) in a git repository and its history. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
 
-The skill is a set of instructions for an AI coding agent, plus two small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, builds a full dependency inventory, and looks it up in public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. Nothing is cached, so every review uses current advisory data.
+The skill is a set of instructions for an AI coding agent, plus small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, builds a full dependency inventory, and looks it up in public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. Nothing is cached, so every review uses current advisory data.
 
 ## What it does
 
 - **Source review:** authentication and authorization gaps, injection, path traversal, SSRF, XSS, unsafe deserialization, token handling, sensitive data exposure, and insecure configuration. Includes lists of untrusted inputs and dangerous operations to search for in C#/.NET, JavaScript/TypeScript, Python, Java, Go, and PHP.
 - **Secrets review:** credentials, keys, tokens, and connection strings in the working tree and in git history, with guidance on telling real secrets from placeholders and when rotation is needed. Matches are viewed only through a redaction filter, which keeps secret values out of the agent's context.
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, GitHub Actions, and SBOMs (CycloneDX and SPDX), plus lockfile drift, unpinned versions, and unsafe package sources.
-- **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
+- **Container and IaC review:** Dockerfiles, base images, Kubernetes, Helm, Terraform, ARM/Bicep, and CloudFormation: running as root, privileged workloads, resources open to the internet, wildcard permissions, disabled encryption or TLS, and unpinned images.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
 - **Commit range review:** new or worsened risk introduced between two commits or branches (for example, a branch against `main`), kept separate from pre-existing issues. Dependencies are compared between the two commits, so only added or upgraded packages are looked up, and newly added packages are checked for install scripts, typosquatting, and dependency confusion. Uses local git only.
 
@@ -22,14 +22,16 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
 ├── SKILL.md                    # Main instructions: workflow, evidence standard, severity, report format
 ├── agents/openai.yaml          # Display name and invocation policy for agents that read this file
 ├── scripts/                    # OSV lookups (PowerShell and Bash, OS tools only)
-│   ├── osv-lookup.ps1
-│   └── osv-lookup.sh
+│   ├── osv-lookup.ps1          # Batch lookup; saves full advisories and a compact summary
+│   ├── osv-lookup.sh
+│   ├── osv-summary.ps1         # One line per advisory: CVEs, severity, fixed versions
+│   └── osv-summary.sh
 └── references/                 # Loaded only when the review scope needs them
     ├── source-review.md        # Application code: sources and sinks to search for, per language
     ├── secrets.md              # Secret patterns, files to inspect, git history checks
     ├── dependencies.md         # Dependency inventory per ecosystem, SBOMs, commit comparisons
     ├── cve-databases.md        # CVE database lookups, rate limits, and applicability checks
-    ├── containers-iac.md       # Containers, Kubernetes, and IaC
+    ├── containers-iac.md       # Dockerfiles, Kubernetes, Helm, Terraform, ARM/Bicep, CloudFormation
     ├── ci-cd.md                # GitHub Actions, GitLab CI, Jenkins, and build scripts
     └── mappings.md             # CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 mappings
 tests/                          # Tests for the scripts, redaction filter, and search patterns (not installed)
@@ -146,20 +148,20 @@ Reports follow this order:
 
 1. Executive summary
 2. Confirmed findings, highest severity first
-3. Dependency upgrades: one table row per package upgrade, listing the advisories it fixes
+3. Dependency upgrades: one table row per package upgrade, listing the advisories it fixes and their severity
 4. Potential issues needing confirmation
 5. Coverage: what was reviewed, which lookups and searches ran, and what was not reviewed
 6. Recommended next steps
 
 Each finding includes a title, severity (Critical, High, Medium, Low, Info), confidence (High, Medium, Low), CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 categories (from `references/mappings.md`), affected files and lines, evidence, a potential exploit scenario, suggested remediation, and how to validate the fix. See `SKILL.md` for the full format.
 
-Dependency advisories get a full finding only when they are confirmed to apply (shipped and reachable). The rest appear in the upgrades table with the reason each is not confirmed (for example, dev-only or feature not used).
+Dependency advisories get a full finding only when they are confirmed to apply (shipped and reachable). The rest appear in the upgrades table with the reason each is not confirmed (for example, dev-only or feature not used). The table shows each advisory's own severity (from GitHub's rating, the CVSS v3 score, or the distro's rating, or Unrated); a confirmed finding's severity is adjusted to the codebase.
 
 Reports are written in Markdown, or HTML on request, to a path you name or to the agent's scratch directory. They are not written into the scanned repository unless you ask.
 
 ## Testing
 
-`tests/` checks the lookup scripts against OSV.dev, the redaction filters against fake secrets, the PowerShell file walk, and that every search pattern compiles in `grep -E` and .NET regex and matches a sample. GitHub Actions runs it on every push and pull request, and weekly, on Ubuntu and Windows (Git Bash, PowerShell 5.1, and PowerShell 7). To run it locally:
+`tests/` checks the lookup scripts against OSV.dev, the advisory summaries (severity, CVSS scores, fixed versions) against offline fixtures in both shells, the redaction filters against fake secrets, the PowerShell file walk, and that every search pattern compiles in `grep -E` and .NET regex and matches a sample. GitHub Actions runs it on every push and pull request, and weekly, on Ubuntu and Windows (Git Bash, PowerShell 5.1, and PowerShell 7). To run it locally:
 
 ```
 bash tests/run-tests.sh

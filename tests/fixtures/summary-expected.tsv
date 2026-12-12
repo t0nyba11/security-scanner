@@ -1,0 +1,14 @@
+ecosystem	name	version	advisory_id	cve_ids	severity	severity_source	fixed_versions	withdrawn	summary
+Maven	org.example:demo	1.0.5	GHSA-test-0001	CVE-2021-0001	Medium	ghsa	1.2.0	no	Label wins over the vector
+Maven	org.example:demo	1.0.5	CVE-2021-0002	CVE-2021-0002	Critical	cvss3:10.0	1.3.0,2.1.0	no	Scope changed, all high, with a temporal metric
+Maven	org.example:demo	1.0.5	OSV-2021-0003	CVE-2021-0003	Critical	cvss3:9.8	-	no	No summary, so details are used. Escapes: "quoted" a\b <script> tab here newline caf caf snowman raw end.
+Maven	org.example:demo	1.0.5	OSV-2021-0004	-	Low	cvss3:2.2	-	no	Network, high complexity, low privileges, confidentiality only
+Maven	org.example:demo	1.0.5	OSV-2021-0005	-	Info	cvss3:0.0	-	no	No impact scores zero
+Maven	org.example:demo	1.0.5	OSV-2021-0006	-	Unscored	cvss4	-	no	Only a CVSS v4 vector
+Maven	org.example:demo	1.0.5	OSV-2021-0007	-	Unrated	none	-	yes	Withdrawn advisory with no rating and a summary that is far too long to keep in a compact table, so it must be cut at one hundred and fifty charact...
+Maven	org.example:demo	1.0.5	OSV-2021-0008	-	Unrated	none	-	no	Malformed vector falls through
+Debian:12	openssl	3.0.11-1~deb12u2	UBUNTU-CVE-2022-0001	CVE-2022-0001	Medium	ubuntu	3.0.11-1~deb12u3	no	Ubuntu priority
+Debian:12	openssl	3.0.11-1~deb12u2	DEBIAN-CVE-2022-0002	CVE-2022-0002	Low	debian	3.0.11-1~deb12u4	no	Debian urgency from the matching release only
+Debian:12	openssl	3.0.11-1~deb12u2	DSA-2022-0003	CVE-2022-0003,CVE-2022-0004	Unrated	none	-	no	No rating at all
+PyPI	zope.interface	4.0	PYSEC-2023-0001	-	Medium	cvss3:6.5	5.0	no	PyPI names match after normalization
+purl	pkg:npm/%40babel/core@7.26.0	-	GHSA-test-0010	-	High	ghsa	7.27.0	no	Purl matches without the version or qualifiers

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the skill's Bash code: the redaction filter, the search patterns (grep -E), and osv-lookup.sh.
+# Tests the skill's Bash code: the redaction filter, the search patterns (grep -E), osv-lookup.sh, and osv-summary.sh.
 # The lookup tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
 #
 # Usage: bash tests/run-tests.sh
@@ -32,7 +32,7 @@ if grep -q Hunter2pw "$tmp/show-out.txt"; then fail "redaction: show_redacted le
 
 # --- Search patterns --------------------------------------------------------------------------
 
-for f in source-review.md secrets.md ci-cd.md; do
+for f in source-review.md secrets.md ci-cd.md containers-iac.md; do
   sed -n -E 's/^ *`([^`]+)`$/\1/p; s/^\* .*: `([^`]+)`$/\1/p' "$skill/references/$f"
 done > "$tmp/patterns.txt"
 sed 's/~//g' "$fixtures/pattern-samples.txt" > "$tmp/samples.txt"
@@ -99,10 +99,29 @@ fi
 OSV_API_URL=http://127.0.0.1:9 "$bash_bin" "$script" "$inventory" "$tmp/osv-down" > "$tmp/run2.txt" 2>/dev/null
 check_statuses "osv-lookup.sh with OSV unreachable" failed "$tmp/run2.txt"
 
+# The lookup wrote a compact summary with severity and fixed versions.
+if grep -q "$(printf 'GHSA-jfh8-c2jp-5v3q\tCVE-2021-44228\tCritical\tghsa\t')" "$tmp/osv/advisories.tsv" &&
+   [ -f "$tmp/osv/lookup.tsv" ]; then
+  pass "osv-lookup.sh: writes lookup.tsv and advisories.tsv"
+else
+  fail "osv-lookup.sh: advisories.tsv is missing Log4Shell as Critical"
+fi
+
+# --- osv-summary.sh ---------------------------------------------------------------------------
+
+# Offline: summarize fixture OSV responses that cover every severity source, CVSS scores, text
+# cleanup, and package matching. osv-summary.ps1 must produce the same expected file.
+(cd "$fixtures" && "$bash_bin" "$skill/scripts/osv-summary.sh" summary-lookup.tsv) > "$tmp/summary.tsv"
+if diff "$fixtures/summary-expected.tsv" "$tmp/summary.tsv" > "$tmp/summary.diff"; then
+  pass "osv-summary.sh: output matches expected"
+else
+  sed 's/^/  /' "$tmp/summary.diff"; fail "osv-summary.sh: output differs from expected (above)"
+fi
+
 # --- Line endings -----------------------------------------------------------------------------
 
 crlf=0
-for f in "$skill/scripts/osv-lookup.sh" "$root/tests/run-tests.sh" "$fixtures"/*; do
+for f in "$skill"/scripts/*.sh "$root/tests/run-tests.sh" "$fixtures"/*.* "$fixtures"/osv/*; do
   if grep -q "$(printf '\r')" "$f"; then echo "  CRLF line endings: $f"; crlf=1; fi
 done
 if [ "$crlf" -eq 0 ]; then pass "line endings: scripts and fixtures use LF"; else fail "line endings: CRLF found (listed above)"; fi

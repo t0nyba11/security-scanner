@@ -28,6 +28,8 @@
 #              with GET https://api.osv.dev/v1/vulns/<id>
 #     failed   the lookup failed: list the package as not checked
 # details_file is the saved /v1/query response with the full advisories, or - when there is none.
+# The same lines are saved to lookup.tsv in OUT_DIR. advisories.tsv in OUT_DIR has one compact line per
+# advisory, with severity and fixed versions (see osv-summary.sh): read that instead of the details files.
 
 set -u
 
@@ -171,4 +173,6 @@ done
 
 for ((i = 0; i < count; i++)); do
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${statuses[i]}" "${ids[i]}" "${ecos[i]}" "${names[i]}" "${vers[i]:--}" "${files[i]}"
-done
+done > "$out_dir/lookup.tsv"
+cat "$out_dir/lookup.tsv"
+bash "$(dirname "$0")/osv-summary.sh" "$out_dir/lookup.tsv" > "$out_dir/advisories.tsv"

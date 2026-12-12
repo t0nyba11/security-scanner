@@ -41,6 +41,10 @@ The NIST controls show which control family a finding relates to. They are not a
 | Dependency with a known vulnerability | CWE-1395 | A03:2025 Software Supply Chain Failures | SI-2, RA-5 |
 | Unmaintained or end-of-life component | CWE-1104 | A03:2025 Software Supply Chain Failures | SA-22 |
 | Excessive privilege (root container, privileged pod, over-broad CI token or cloud role) | CWE-250 | Not mapped | AC-6, CM-7 |
+| Resource exposed to the internet (public storage or database, management port open to `0.0.0.0/0`, public Kubernetes service) | CWE-668 | A01:2025 Broken Access Control | AC-3, SC-7 |
+| Cleartext or weak transport (TLS disabled, or a minimum below TLS 1.2) | CWE-319 | A04:2025 Cryptographic Failures | SC-8 |
+| Audit or access logging disabled | CWE-778 | A09:2025 Security Logging and Alerting Failures | AU-2, AU-12 |
+| Missing resource limits (CPU, memory, request size) | CWE-770 | Not mapped | SC-6 |
 
 ## When a CWE Is Not in This Table
 

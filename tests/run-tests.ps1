@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-Tests the skill's PowerShell code: the redaction filter, the search patterns (.NET regex), and
-osv-lookup.ps1. Runs on Windows PowerShell 5.1 and PowerShell 7.
+Tests the skill's PowerShell code: the redaction filter, the search patterns (.NET regex), osv-lookup.ps1, and
+osv-summary.ps1. Runs on Windows PowerShell 5.1 and PowerShell 7.
 
 .DESCRIPTION
 The lookup tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
@@ -98,7 +98,7 @@ try {
 
   # --- Search patterns ------------------------------------------------------------------------
 
-  $patterns = foreach ($f in 'source-review.md', 'secrets.md', 'ci-cd.md') {
+  $patterns = foreach ($f in 'source-review.md', 'secrets.md', 'ci-cd.md', 'containers-iac.md') {
     foreach ($line in Get-Content -LiteralPath (Join-Path $skill "references/$f")) {
       if ($line -match '^ *`([^`]+)`$') { $Matches[1] }
       elseif ($line -match '^\* .*: `([^`]+)`$') { $Matches[1] }
@@ -163,6 +163,27 @@ try {
     $run2 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv-down') -WarningAction SilentlyContinue)
   } finally { Remove-Item Env:OSV_API_URL }
   Test-Statuses 'osv-lookup.ps1 with OSV unreachable' 'failed' $run2
+
+  # The lookup wrote a compact summary with severity and fixed versions.
+  $summaryFile = Join-Path $tmp 'osv/advisories.tsv'
+  $log4shell = (Test-Path -LiteralPath $summaryFile) -and
+    @(Get-Content -LiteralPath $summaryFile | Where-Object { $_ -like "*`tGHSA-jfh8-c2jp-5v3q`tCVE-2021-44228`tCritical`tghsa`t*" }).Count
+  if ($log4shell -and (Test-Path -LiteralPath (Join-Path $tmp 'osv/lookup.tsv'))) { Write-Pass 'osv-lookup.ps1: writes lookup.tsv and advisories.tsv' }
+  else { Write-Fail 'osv-lookup.ps1: advisories.tsv is missing Log4Shell as Critical' }
+
+  # --- osv-summary.ps1 ------------------------------------------------------------------------
+
+  # Offline: the same fixtures and expected file as osv-summary.sh, so the two must agree exactly.
+  Push-Location $fixtures
+  try { $summary = @(& (Join-Path $skill 'scripts/osv-summary.ps1') -Lookup 'summary-lookup.tsv') }
+  finally { Pop-Location }
+  $expected = @(Get-Content -LiteralPath (Join-Path $fixtures 'summary-expected.tsv'))
+  $diff = @()
+  for ($i = 0; $i -lt [Math]::Max($summary.Count, $expected.Count); $i++) {
+    if ($summary[$i] -cne $expected[$i]) { $diff += "  line $($i + 1): expected '$($expected[$i])'"; $diff += "  line $($i + 1): got      '$($summary[$i])'" }
+  }
+  if ($diff.Count) { $diff; Write-Fail 'osv-summary.ps1: output differs from expected (lines above)' }
+  else { Write-Pass 'osv-summary.ps1: output matches expected' }
 } finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

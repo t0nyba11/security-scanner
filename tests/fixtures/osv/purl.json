@@ -1,0 +1,2 @@
+{"vulns":[{"id":"GHSA-test-0010","summary":"Purl matches without the version or qualifiers","database_specific":{"severity":"HIGH"},
+ "affected":[{"package":{"ecosystem":"npm","name":"@babel/core","purl":"pkg:npm/%40babel/core"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"7.27.0"}]}]},{"package":{"ecosystem":"npm","name":"other","purl":"pkg:npm/other"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.0"}]}]}]}]}

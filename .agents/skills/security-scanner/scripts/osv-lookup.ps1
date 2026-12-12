@@ -28,6 +28,8 @@ status is one of:
              with GET https://api.osv.dev/v1/vulns/<id>
     failed   the lookup failed: list the package as not checked
 details_file is the saved /v1/query response with the full advisories, or - when there is none.
+The same lines are saved to lookup.tsv in -OutDir. advisories.tsv in -OutDir has one compact line per
+advisory, with severity and fixed versions (see osv-summary.ps1): read that instead of the details files.
 
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File osv-lookup.ps1 -Inventory C:\scratch\inventory.tsv -OutDir C:\scratch\osv
@@ -134,7 +136,12 @@ for ($start = 0; $start -lt $entries.Count; $start += $BatchSize) {
   }
 }
 
-foreach ($entry in $entries) {
+$rows = @(foreach ($entry in $entries) {
   $ver = if ($entry.Ver) { $entry.Ver } else { '-' }
   @($entry.Status, $entry.Ids, $entry.Eco, $entry.Name, $ver, $entry.File) -join "`t"
-}
+})
+$lookupFile = Join-Path $OutDir 'lookup.tsv'
+[IO.File]::WriteAllText($lookupFile, (($rows | ForEach-Object { "$_`n" }) -join ''), $utf8)
+$rows
+$advisories = @(& (Join-Path $PSScriptRoot 'osv-summary.ps1') -Lookup $lookupFile)
+[IO.File]::WriteAllText((Join-Path $OutDir 'advisories.tsv'), (($advisories | ForEach-Object { "$_`n" }) -join ''), $utf8)

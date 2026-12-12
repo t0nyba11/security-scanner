@@ -115,3 +115,41 @@ postgres://user:exam~ple@db.example.com/app
 Password=~Example1;
 "api_key": "~exampleexample"
 _authT~oken=example
+
+# Dockerfiles
+USER root
+ADD https://example.invalid/tool.tar.gz /opt/
+RUN curl -fsSL https://example.invalid/install.sh | sh
+FROM node:20-alpine AS build
+ARG NPM_TOKEN
+COPY .npmrc /root/.npmrc
+RUN pip install --trusted-host example.invalid demo
+
+# Kubernetes and Helm
+        privileged: true
+      hostNetwork: true
+        runAsUser: 0
+            - SYS_ADMIN
+  verbs: ["*"]
+  type: LoadBalancer
+kind: Secret
+        image: nginx:1.25
+
+# Terraform
+  cidr_blocks = ["0.0.0.0/0"]
+  publicly_accessible = true
+  storage_encrypted = false
+  min_tls_version = "TLS1_0"
+  actions = ["*"]
+  enable_logging = false
+
+# ARM and Bicep
+  publicNetworkAccess: 'Enabled'
+  minimumTlsVersion: 'TLS1_0'
+  roleDefinitionId: '8e3af657-a8ff-443c-a75c-2fe8c4bcb635'
+
+# CloudFormation
+      CidrIp: 0.0.0.0/0
+      PubliclyAccessible: true
+      StorageEncrypted: false
+            Action: '*'

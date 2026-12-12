@@ -1,0 +1,5 @@
+ok	x	Maven	org.example:demo	1.0.5	osv/maven.json
+ok	-	npm	clean	1.0.0	-
+ok	x	Debian:12	openssl	3.0.11-1~deb12u2	osv/debian.json
+ok	x	PyPI	zope.interface	4.0	osv/pypi.json
+ok	x	purl	pkg:npm/%40babel/core@7.26.0	-	osv/purl.json

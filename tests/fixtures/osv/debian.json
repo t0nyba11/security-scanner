@@ -1,0 +1,7 @@
+{"vulns":[
+{"id":"UBUNTU-CVE-2022-0001","summary":"Ubuntu priority","upstream":["CVE-2022-0001"],"severity":[{"type":"Ubuntu","score":"medium"}],"affected":[{"package":{"ecosystem":"Debian:12","name":"openssl"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"3.0.11-1~deb12u3"}]}]}]},
+{"id":"DEBIAN-CVE-2022-0002","details":"Debian urgency from the matching release only","affected":[
+  {"package":{"ecosystem":"Debian:11","name":"openssl"},"ecosystem_specific":{"urgency":"high"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"1.1.1w-0+deb11u2"}]}]},
+  {"package":{"ecosystem":"Debian:12","name":"openssl"},"ecosystem_specific":{"urgency":"low"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"3.0.11-1~deb12u4"}]}]}]},
+{"id":"DSA-2022-0003","summary":"No rating at all","upstream":["CVE-2022-0003","CVE-2022-0004"],"affected":[{"package":{"ecosystem":"Debian:12","name":"openssl"},"ecosystem_specific":{"urgency":"not yet assigned"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}
+]}
