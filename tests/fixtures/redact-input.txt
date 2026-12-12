@@ -1,0 +1,17 @@
+password: Hunter2pw
+key=Hunter2pw;other=abcdefghijklmnopqrstuvwxyz
+<password>Hunter2pw</password>
+machine example.com login bob password Hunter2pw
+db_password: |
+  Hunter2pw
+
+  Hunter2pw
+next_key: visible-structure
+api_key: ${API_KEY}
+steps:
+  - run: |
+      npm ci
+      npm test
+<add key="DbPassword" value="Hunter2pw"/>
+psql postgres://bob:Hunter2pw@db.example.com/app
+connect("Server=db;Password=Hunter2pw")

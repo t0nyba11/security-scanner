@@ -1,0 +1,6 @@
+# Test inventory: ecosystem<TAB>name<TAB>version. Public packages and one name that does not exist.
+npm	lodash	4.17.20
+NuGet	Newtonsoft.Json	12.0.1
+npm	security-scanner-test-no-such-package	1.0.0
+npm	@types/node	20.0.0
+GitHub Actions	actions/download-artifact

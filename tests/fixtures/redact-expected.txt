@@ -1,0 +1,17 @@
+password: [REDACTED]
+key=[REDACTED]
+<password>[REDACTED]</password>
+machine example.com login bob password [REDACTED]
+db_password: [REDACTED]
+  [REDACTED]
+
+  [REDACTED]
+next_key: [REDACTED]
+api_key: [PLACEHOLDER]
+steps:[REDACTED]
+  - run: [REDACTED]
+      npm ci
+      npm test
+<add key="[REDACTED]" value="[REDACTED]"/>
+psql postgres://[REDACTED]@db.example.com/app
+connect("[REDACTED]")

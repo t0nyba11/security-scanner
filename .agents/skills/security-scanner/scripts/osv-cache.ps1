@@ -12,14 +12,19 @@ Use OSV ecosystem names (see references/cve-databases.md). Leave the version emp
 advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
 lines starting with # are skipped.
 
-Put only public package coordinates in the inventory. Never include private or internal packages:
-this script sends every line to api.osv.dev.
+Put only public package coordinates in the inventory. Never include private packages: this script
+sends every line to api.osv.dev.
+
+Packages that need a query are first sent to OSV /v1/querybatch, up to -BatchSize per request.
+Packages with no advisories are cached as {} straight away; only packages with advisories are then
+fetched one by one from /v1/query. Requests that fail with a network error, HTTP 429, or HTTP 5xx
+are retried up to 3 times.
 
 Each cache file holds the raw OSV /v1/query response, so it contains the full advisories (summary,
 aliases, severity, affected and fixed ranges). An empty object {} means OSV knows no advisories for
 that version. The file's modified time is the time the data was fetched.
 
-Output: one tab-separated line per package:
+Output: one tab-separated line per package, in inventory order:
     status  fetched_utc  vuln_ids  ecosystem  name  version  cache_file
 status is one of:
     cached   fresh cached result used, no query sent
@@ -36,6 +41,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Inventory,
   [string]$CacheDir,
   [int]$MaxAgeHours = 24,
+  [int]$BatchSize = 1000,
   [switch]$Refresh,
   [switch]$Offline
 )
@@ -49,11 +55,14 @@ if (-not $CacheDir) {
     $CacheDir = Join-Path $HOME '.cache/security-scanner/cve-cache'
   }
 }
+if ($BatchSize -lt 1 -or $BatchSize -gt 1000) { throw 'BatchSize must be between 1 and 1000.' }
 
 # Windows PowerShell 5.1 may not enable TLS 1.2 by default.
 try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {}
+
+$utf8 = New-Object System.Text.UTF8Encoding($false)
 
 # Percent-encode every byte outside A-Z a-z 0-9 . _ - so any package name is a safe file name.
 function ConvertTo-CacheName([string]$Value) {
@@ -72,8 +81,41 @@ function Get-VulnIds($Object) {
   if ($ids.Count -eq 0) { '-' } else { $ids -join ',' }
 }
 
-$utf8 = New-Object System.Text.UTF8Encoding($false)
+function ConvertTo-OsvQuery($Entry) {
+  $q = @{ package = @{ ecosystem = $Entry.Eco; name = $Entry.Name } }
+  if ($Entry.Ver) { $q.version = $Entry.Ver }
+  $q
+}
 
+# POST JSON to OSV and return the response text. Retries network errors, 429, and 5xx.
+function Invoke-OsvPost([string]$Uri, [string]$Json) {
+  $attempts = 4
+  for ($i = 1; $i -le $attempts; $i++) {
+    try {
+      $resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri $Uri -ContentType 'application/json' `
+        -Body $utf8.GetBytes($Json) -TimeoutSec 120
+      return $utf8.GetString($resp.RawContentStream.ToArray())
+    } catch {
+      $code = 0
+      if ($_.Exception.PSObject.Properties['Response'] -and $_.Exception.Response) {
+        try { $code = [int]$_.Exception.Response.StatusCode } catch {}
+      }
+      $retryable = $code -eq 0 -or $code -eq 429 -or $code -ge 500
+      if (-not $retryable -or $i -eq $attempts) { throw }
+      Start-Sleep -Seconds (2 * $i)
+    }
+  }
+}
+
+function Save-CacheFile($Entry, [string]$Text) {
+  if (-not (Test-Path -LiteralPath $Entry.Dir)) { New-Item -ItemType Directory -Path $Entry.Dir -Force | Out-Null }
+  $tmp = "$($Entry.File).tmp"
+  [IO.File]::WriteAllText($tmp, $Text, $utf8)
+  Move-Item -LiteralPath $tmp -Destination $Entry.File -Force
+}
+
+# Read the inventory.
+$entries = New-Object System.Collections.ArrayList
 foreach ($line in [IO.File]::ReadAllLines((Resolve-Path $Inventory).Path, $utf8)) {
   if ($line.Trim() -eq '' -or $line.TrimStart().StartsWith('#')) { continue }
   $cols = $line.TrimEnd("`r").Split("`t")
@@ -85,42 +127,61 @@ foreach ($line in [IO.File]::ReadAllLines((Resolve-Path $Inventory).Path, $utf8)
   $dir = Join-Path (Join-Path $CacheDir 'osv') (ConvertTo-CacheName $eco)
   $leaf = if ($ver) { '{0}@{1}.json' -f (ConvertTo-CacheName $name), (ConvertTo-CacheName $ver) } else { '{0}.json' -f (ConvertTo-CacheName $name) }
   $file = Join-Path $dir $leaf
-
-  $existing = $null
-  if (Test-Path -LiteralPath $file) { $existing = Get-Item -LiteralPath $file }
+  $existing = if (Test-Path -LiteralPath $file) { Get-Item -LiteralPath $file } else { $null }
   $fresh = $existing -and -not $Refresh -and ((Get-Date) - $existing.LastWriteTime).TotalHours -lt $MaxAgeHours
+  [void]$entries.Add([pscustomobject]@{
+    Eco = $eco; Name = $name; Ver = $ver; Dir = $dir; File = $file
+    Status = $(if ($fresh) { 'cached' } else { $null }); Data = $null
+  })
+}
 
-  $status = $null
-  $data = $null
-  if ($fresh) {
-    $status = 'cached'
-  } elseif (-not $Offline) {
+# Query OSV for everything that is not fresh: batch first, then full details only for hits.
+if (-not $Offline) {
+  $pending = @($entries | Where-Object { -not $_.Status })
+  for ($start = 0; $start -lt $pending.Count; $start += $BatchSize) {
+    $chunk = @($pending[$start..([Math]::Min($start + $BatchSize, $pending.Count) - 1)])
+    $queries = @($chunk | ForEach-Object { ConvertTo-OsvQuery $_ })
     try {
-      $body = @{ package = @{ ecosystem = $eco; name = $name } }
-      if ($ver) { $body.version = $ver }
-      $json = $body | ConvertTo-Json -Depth 4 -Compress
-      $resp = Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'https://api.osv.dev/v1/query' `
-        -ContentType 'application/json' -Body $utf8.GetBytes($json) -TimeoutSec 60
-      $text = $utf8.GetString($resp.RawContentStream.ToArray())
-      $data = $text | ConvertFrom-Json   # throws on a truncated or non-JSON response
-      if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-      $tmp = "$file.tmp"
-      [IO.File]::WriteAllText($tmp, $text, $utf8)
-      Move-Item -LiteralPath $tmp -Destination $file -Force
-      $existing = Get-Item -LiteralPath $file
-      $status = if ($data.PSObject.Properties['next_page_token'] -and $data.next_page_token) { 'partial' } else { 'fetched' }
+      $text = Invoke-OsvPost 'https://api.osv.dev/v1/querybatch' (@{ queries = $queries } | ConvertTo-Json -Depth 6 -Compress)
+      $results = @(($text | ConvertFrom-Json).results)
+      if ($results.Count -ne $chunk.Count) { throw "expected $($chunk.Count) results, got $($results.Count)" }
     } catch {
-      Write-Warning ("OSV query failed for {0} {1} {2}: {3}" -f $eco, $name, $ver, $_.Exception.Message)
+      Write-Warning ("OSV batch query failed for {0} packages: {1}" -f $chunk.Count, $_.Exception.Message)
+      continue
+    }
+    for ($i = 0; $i -lt $chunk.Count; $i++) {
+      $entry = $chunk[$i]
+      $r = $results[$i]
+      $hit = $r -and ($r.PSObject.Properties['vulns'] -or $r.PSObject.Properties['next_page_token'])
+      if (-not $hit) {
+        Save-CacheFile $entry '{}'
+        $entry.Status = 'fetched'
+        continue
+      }
+      try {
+        $text = Invoke-OsvPost 'https://api.osv.dev/v1/query' (ConvertTo-OsvQuery $entry | ConvertTo-Json -Depth 4 -Compress)
+        $entry.Data = $text | ConvertFrom-Json   # throws on a truncated or non-JSON response
+        Save-CacheFile $entry $text
+        $entry.Status = if ($entry.Data.PSObject.Properties['next_page_token'] -and $entry.Data.next_page_token) { 'partial' } else { 'fetched' }
+      } catch {
+        Write-Warning ("OSV query failed for {0} {1} {2}: {3}" -f $entry.Eco, $entry.Name, $entry.Ver, $_.Exception.Message)
+      }
     }
   }
-  if (-not $status) { $status = if ($existing) { 'stale' } else { 'missing' } }
+}
 
+# Report, in inventory order.
+foreach ($entry in $entries) {
+  $status = $entry.Status
+  if (-not $status) { $status = if (Test-Path -LiteralPath $entry.File) { 'stale' } else { 'missing' } }
+  $ver = if ($entry.Ver) { $entry.Ver } else { '-' }
   if ($status -eq 'missing') {
-    $fetched = '-'; $ids = '-'; $file = '-'
-  } else {
-    $fetched = $existing.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')
-    if (-not $data) { $data = [IO.File]::ReadAllText($file, $utf8) | ConvertFrom-Json }
-    $ids = Get-VulnIds $data
+    @($status, '-', '-', $entry.Eco, $entry.Name, $ver, '-') -join "`t"
+    continue
   }
-  @($status, $fetched, $ids, $eco, $name, $(if ($ver) { $ver } else { '-' }), $file) -join "`t"
+  $item = Get-Item -LiteralPath $entry.File
+  $data = $entry.Data
+  if (-not $data) { $data = [IO.File]::ReadAllText($entry.File, $utf8) | ConvertFrom-Json }
+  @($status, $item.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ'), (Get-VulnIds $data),
+    $entry.Eco, $entry.Name, $ver, $entry.File) -join "`t"
 }

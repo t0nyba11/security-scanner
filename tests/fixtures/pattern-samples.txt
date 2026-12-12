@@ -1,0 +1,117 @@
+# Fake code lines. Each search pattern in the skill must match at least one line.
+# Credential-shaped lines contain a ~ that the tests remove before matching, so this file never
+# holds a string that looks like a real credential. All values are made up.
+
+# C# / .NET
+public IActionResult Get([FromQuery] string id) { var q = Request.Query["x"]; }
+[Authorize] app.MapGet("/x", h);
+db.Database.ExecuteSqlRaw("SELECT " + id);
+Process.Start(id);
+var f = new BinaryFormatter();
+File.ReadAllText(Path.Combine(root, id));
+await client.GetAsync(id);
+@Html.Raw(id)
+settings.DtdProcessing = DtdProcessing.Parse;
+handler.ServerCertificateCustomValidationCallback = (a, b, c, d) => true;
+var h = MD5.Create();
+return Redirect(id);
+_logger.LogInformation(id);
+
+# JavaScript / TypeScript
+const id = req.query.id;
+app.get('/x', h);
+child_process.exec(id);
+eval(id);
+el.innerHTML = id;
+db.query('SELECT ' + id);
+fs.readFile(path.join(base, id));
+axios.get(id);
+obj.__proto__ = id;
+yaml.load(id);
+res.redirect(id);
+https.request({ rejectUnauthorized: false });
+jwt.decode(id);
+app.use(cors({ origin: true }));
+
+# Python
+q = request.args.get("id")
+@app.route("/x")
+os.system(q)
+exec(q)
+pickle.loads(q)
+cursor.execute("SELECT %s" % q)
+open(q)
+requests.get(q, verify=False)
+return mark_safe(q)
+xml.etree.ElementTree.parse(q)
+DEBUG = True
+hashlib.md5(q)
+
+# Java
+String id = request.getParameter("id");
+@GetMapping("/x")
+stmt.executeQuery("SELECT " + id);
+Runtime.getRuntime().exec(id);
+new ObjectInputStream(in).readObject();
+DocumentBuilderFactory.newInstance();
+new File(id);
+new URL(id).openConnection();
+new SpelExpressionParser().parseExpression(id);
+response.getWriter().print(id);
+X509TrustManager trustAll = new TrustAllCerts();
+MessageDigest.getInstance("MD5");
+new InitialDirContext(env).search(base, filter, controls);
+
+# Go
+q := r.URL.Query().Get("id")
+http.HandleFunc("/x", h)
+db.Query("SELECT * FROM t WHERE id=" + q)
+exec.Command("sh", "-c", q)
+os.ReadFile(filepath.Join(base, q))
+http.Get(q)
+template.HTML(q)
+InsecureSkipVerify: true
+import "math/rand"
+http.Redirect(w, r, q, 302)
+yaml.Unmarshal(b, &v) // into interface{}
+
+# PHP
+$id = $_GET['id'];
+Route::get('/x', fn);
+mysqli_query($c, "SELECT " . $id);
+system($id);
+eval($id);
+include $id;
+unserialize($id);
+curl_init($id);
+echo $id;
+curl_setopt($c, CURLOPT_SSL_VERIFYPEER, false);
+$t = md5($id);
+
+# CI/CD
+on: pull_request_target
+run: echo "${{ github.event.issue.title }}"
+echo "X=1" >> $GITHUB_ENV
+uses: actions/checkout@v4
+permissions:
+run: echo ${{ secrets.EXAMPLE }}
+runs-on: self-hosted
+uses: actions/cache@v4
+id-token: write
+curl https://example.com/install.sh | sh
+image: node:latest
+
+# Secrets (fake; the ~ is removed at test time)
+-----BEGIN RSA PRIV~ATE KEY-----
+AKIA~IOSFODNN7EXAMPLE
+gh~p_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+xo~xb-0000000000-example
+AI~zaExampleExampleExampleExample0000000
+s~k_live_00000000000000000000example
+AccountKey=~AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+https://example.blob.core.windows.net/c?sv=1&s~ig=AAAAAAAAAAAAAAAAAAAAAAAA
+ey~JhbGciOiJIUzI1NiJ9.eyJzdWIiOiJleGFtcGxlIn0.ZXhhbXBsZXNpZ25hdHVyZQ
+postgres://user:exam~ple@db.example.com/app
+Password=~Example1;
+"api_key": "~exampleexample"
+_authT~oken=example

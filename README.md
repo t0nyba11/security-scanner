@@ -32,6 +32,8 @@ Scanner-style matches are treated as leads, not findings. A finding is reported 
     ├── containers-iac.md       # Containers, Kubernetes, and IaC
     ├── ci-cd.md                # GitHub Actions, GitLab CI, Jenkins, and build scripts
     └── mappings.md             # CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5 mappings
+tests/                          # Tests for the scripts, redaction filter, and search patterns (not installed)
+.github/workflows/test.yml      # Runs the tests on Ubuntu, macOS, and Windows
 ```
 
 ## Installation
@@ -146,15 +148,27 @@ Reports follow this order:
 
 1. Executive summary
 2. Confirmed findings, highest severity first
-3. Potential issues needing confirmation
-4. Coverage: what was reviewed, which lookups and searches ran, and what was not reviewed
-5. Recommended next steps
+3. Dependency upgrades: one table row per package upgrade, listing the advisories it fixes
+4. Potential issues needing confirmation
+5. Coverage: what was reviewed, which lookups and searches ran, and what was not reviewed
+6. Recommended next steps
 
 Each finding includes a title, severity (Critical, High, Medium, Low, Info), confidence (High, Medium, Low), CWE / OWASP / NIST category, affected files and lines, evidence, a potential exploit scenario, suggested remediation, and how to validate the fix. See `SKILL.md` for the full format.
+
+Dependency advisories get a full finding only when they are confirmed to apply (shipped and reachable). The rest appear in the upgrades table, grouped by the upgrade that fixes them, with the reason each is not confirmed (for example, dev-only or feature not used).
 
 Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using the table in `references/mappings.md`.
 
 Reports are written in Markdown, or HTML on request, to a path you name or to the agent's scratch directory. They are not written into the scanned repository unless you ask.
+
+## Testing
+
+`tests/` checks the cache scripts against OSV.dev, the redaction filters against fake secrets, and that every search pattern compiles in `grep -E` and .NET regex and matches a sample. GitHub Actions runs it on every push and pull request, and weekly, on Ubuntu, macOS (system Bash 3.2), and Windows (PowerShell 5.1 and 7). To run it locally:
+
+```
+bash tests/run-tests.sh
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
+```
 
 ## Limitations
 

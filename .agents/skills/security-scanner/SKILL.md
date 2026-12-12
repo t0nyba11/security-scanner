@@ -98,9 +98,10 @@ Default report order:
 
 1. Executive summary
 2. Confirmed findings, highest severity first
-3. Potential issues or items needing confirmation
-4. Coverage: reviewed paths, tools/searches run, and important areas not reviewed
-5. Recommended next steps
+3. Dependency upgrades (see Dependency Findings)
+4. Potential issues or items needing confirmation
+5. Coverage: reviewed paths, tools/searches run, and important areas not reviewed
+6. Recommended next steps
 
 If no confirmed findings are found, say so directly and still include the Coverage section.
 
@@ -189,6 +190,27 @@ Potential Remediation:
 Suggested Validation:
 <suggestions relating to how to verify the fix or prove the issue is not exploitable>
 ```
+
+## Dependency Findings
+
+Report dependency advisories grouped by the fix, not one block per advisory. One upgrade often fixes several advisories, and a block per advisory buries the few that matter.
+
+* Give a full finding block (format above) only to an advisory confirmed to apply: the resolved version is in the affected range, the package ships in a runtime or deployed artifact, and the vulnerable function or feature is reachable. Put the upgrade that fixes it in Potential Remediation.
+* List every other matched advisory in one Dependency Upgrades table, with one row per package upgrade:
+
+```markdown
+## Dependency Upgrades
+
+| Package | Current | Upgrade to | Advisories fixed | Highest severity | Why not a confirmed finding |
+| --- | --- | --- | --- | --- | --- |
+| lodash (npm, runtime) | 4.17.20 | 4.18.0 | GHSA-35jh-r3h4-6jhm, GHSA-r5fr-rjxr-66jc | High | `_.template` not used |
+| minimist (npm, dev only) | 1.2.5 | 1.2.6 | GHSA-xvch-5gv4-984h | Critical | Dev dependency, not shipped |
+```
+
+* "Upgrade to" is the lowest version that fixes every listed advisory. For a transitive dependency, name the direct dependency to upgrade, or the override or resolution that forces the fix.
+* "Why not a confirmed finding" gives the reason in a few words: dev or test only, not shipped in the image, vulnerable feature not used, or reachability not checked.
+* Mark KEV-listed advisories with "(KEV)" after the ID, and list them first.
+* When there are no matched advisories, write one sentence saying so, and how many packages were checked.
 
 ## Remediation Guidance
 

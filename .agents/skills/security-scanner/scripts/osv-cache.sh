@@ -2,9 +2,9 @@
 # Checks a dependency inventory against the local OSV cache, querying OSV.dev only for packages
 # that are not cached or whose cached result is out of date.
 #
-# Uses only bash, curl, and standard POSIX utilities (no jq).
+# Uses only bash (3.2 or later), curl, and standard POSIX utilities (no jq).
 #
-# Usage: osv-cache.sh [--cache-dir DIR] [--max-age-hours N] [--refresh] [--offline] INVENTORY
+# Usage: osv-cache.sh [--cache-dir DIR] [--max-age-hours N] [--batch-size N] [--refresh] [--offline] INVENTORY
 #
 # The inventory is a UTF-8 text file with one package per line, three tab-separated columns:
 #     ecosystem<TAB>name<TAB>version
@@ -12,14 +12,19 @@
 # advisory for the package (for example a GitHub Action pinned only to a major tag). Blank lines and
 # lines starting with # are skipped.
 #
-# Put only public package coordinates in the inventory. Never include private or internal packages:
-# this script sends every line to api.osv.dev.
+# Put only public package coordinates in the inventory. Never include private packages: this script
+# sends every line to api.osv.dev.
+#
+# Packages that need a query are first sent to OSV /v1/querybatch, up to --batch-size per request.
+# Packages with no advisories are cached as {} straight away; only packages with advisories are then
+# fetched one by one from /v1/query. Requests that fail with a network error, HTTP 429, or HTTP 5xx
+# are retried up to 3 times.
 #
 # Each cache file holds the raw OSV /v1/query response, so it contains the full advisories (summary,
 # aliases, severity, affected and fixed ranges). An empty object {} means OSV knows no advisories for
 # that version. The file's modified time is the time the data was fetched.
 #
-# Output: one tab-separated line per package:
+# Output: one tab-separated line per package, in inventory order:
 #     status  fetched_utc  vuln_ids  ecosystem  name  version  cache_file
 # status is one of:
 #     cached   fresh cached result used, no query sent
@@ -33,6 +38,7 @@ set -u
 
 cache_dir="${HOME}/.cache/security-scanner/cve-cache"
 max_age_hours=24
+batch_size=1000
 refresh=0
 offline=0
 
@@ -40,88 +46,215 @@ while [ $# -gt 0 ]; do
   case $1 in
     --cache-dir) cache_dir=$2; shift 2 ;;
     --max-age-hours) max_age_hours=$2; shift 2 ;;
+    --batch-size) batch_size=$2; shift 2 ;;
     --refresh) refresh=1; shift ;;
     --offline) offline=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     -*) echo "Unknown option: $1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ $# -eq 1 ] || { echo "Usage: $0 [--cache-dir DIR] [--max-age-hours N] [--refresh] [--offline] INVENTORY" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "Usage: $0 [--cache-dir DIR] [--max-age-hours N] [--batch-size N] [--refresh] [--offline] INVENTORY" >&2; exit 2; }
 inventory=$1
+if [ "$batch_size" -lt 1 ] || [ "$batch_size" -gt 1000 ]; then echo "--batch-size must be between 1 and 1000" >&2; exit 2; fi
+
+work=$(mktemp -d 2>/dev/null || mktemp -d -t osvcache)
+trap 'rm -rf "$work"' EXIT
+
+# The helpers below avoid starting external programs per package, which is slow on large
+# inventories (and very slow on Windows). Results are returned in REPLY.
 
 # Percent-encode every byte outside A-Z a-z 0-9 . _ - so any package name is a safe file name.
 encode() {
-  local LC_ALL=C s=$1 out='' c i
+  local LC_ALL=C s=$1 out='' c i hex
   for ((i = 0; i < ${#s}; i++)); do
     c=${s:i:1}
     case $c in
       [A-Za-z0-9._-]) out+=$c ;;
-      *) out+=$(printf '%%%02X' "'$c") ;;
+      *) printf -v hex '%%%02X' "'$c"; out+=$hex ;;
     esac
   done
-  printf '%s' "$out"
+  REPLY=$out
+}
+
+# Epoch seconds to an ISO 8601 UTC time, using integer date arithmetic.
+utc_time() {
+  local s=$1 z era doe yoe y doy mp d m
+  z=$((s / 86400 + 719468))
+  era=$(( (z >= 0 ? z : z - 146096) / 146097 ))
+  doe=$((z - era * 146097))
+  yoe=$(( (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365 ))
+  y=$((yoe + era * 400))
+  doy=$((doe - (365 * yoe + yoe / 4 - yoe / 100)))
+  mp=$(( (5 * doy + 2) / 153 ))
+  d=$((doy - (153 * mp + 2) / 5 + 1))
+  m=$((mp < 10 ? mp + 3 : mp - 9))
+  [ "$m" -le 2 ] && y=$((y + 1))
+  printf -v REPLY '%04d-%02d-%02dT%02d:%02d:%02dZ' "$y" "$m" "$d" \
+    $((s % 86400 / 3600)) $((s % 3600 / 60)) $((s % 60))
 }
 
 json_escape() {
   local s=${1//\\/\\\\}
-  printf '%s' "${s//\"/\\\"}"
+  REPLY=${s//\"/\\\"}
 }
 
-# File modified time as epoch seconds (GNU stat, then BSD/macOS stat).
-mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+# Print the OSV query object for package index $1.
+query_json() {
+  local q
+  json_escape "${ecos[$1]}"; q="{\"package\":{\"ecosystem\":\"$REPLY\""
+  json_escape "${names[$1]}"; q+=",\"name\":\"$REPLY\"}"
+  if [ -n "${vers[$1]}" ]; then json_escape "${vers[$1]}"; q+=",\"version\":\"$REPLY\""; fi
+  printf '%s}' "$q"
+}
 
-utc_time() {
-  date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ
+# POST the JSON file $2 to URL $1, saving the response to $3. curl retries network errors,
+# HTTP 408, 429, and 5xx. Fails unless the response looks like a complete JSON object.
+osv_post() {
+  curl -sS --fail --max-time 120 --retry 3 --retry-delay 2 -X POST "$1" \
+    -H 'Content-Type: application/json' --data-binary "@$2" -o "$3" &&
+    grep -q '^[[:space:]]*{' "$3" && grep -q '}[[:space:]]*$' "$3"
+}
+
+# Split an OSV querybatch response into one line per result, in order.
+split_results() {
+  awk '
+    { buf = buf $0 }
+    END {
+      depth = 0; ins = 0; esc = 0; cur = ""
+      n = length(buf)
+      for (i = 1; i <= n; i++) {
+        c = substr(buf, i, 1)
+        if (ins) {
+          if (depth >= 2) cur = cur c
+          if (esc) esc = 0; else if (c == "\\") esc = 1; else if (c == "\"") ins = 0
+          continue
+        }
+        if (c == "\"") { ins = 1; if (depth >= 2) cur = cur c; continue }
+        if (c == "{") { depth++; if (depth >= 2) cur = cur c; continue }
+        if (c == "}") {
+          if (depth >= 2) cur = cur c
+          if (depth == 2) { print cur; cur = "" }
+          depth--
+          continue
+        }
+        if (depth >= 2) cur = cur c
+      }
+    }' "$1"
+}
+
+made_dirs=$'\n'
+ensure_dir() {
+  case $made_dirs in *$'\n'"$1"$'\n'*) return 0 ;; esac
+  mkdir -p "$1" && made_dirs+="$1"$'\n'
+}
+
+save_cache() { # index, source file
+  ensure_dir "${dirs[$1]}" &&
+    cp "$2" "${files[$1]}.tmp" && mv -f "${files[$1]}.tmp" "${files[$1]}" && mtimes[$1]=$now
+}
+
+save_empty() { # index: no advisories; a 2-byte write needs no temporary file
+  ensure_dir "${dirs[$1]}" && printf '{}' > "${files[$1]}" && mtimes[$1]=$now
 }
 
 vuln_ids() {
-  local ids
+  local head='' ids
+  IFS= read -r -n 3 head < "$1" || true
+  if [ "$head" = '{}' ]; then REPLY='-'; return; fi
   ids=$(grep -o '"id": *"[^"]*"' "$1" | sed 's/.*"\([^"]*\)"$/\1/' | paste -sd, -)
-  printf '%s' "${ids:--}"
+  REPLY=${ids:--}
 }
 
 now=$(date +%s)
 max_age=$((max_age_hours * 3600))
 
+# Read the inventory.
+ecos=(); names=(); vers=(); dirs=(); files=(); statuses=(); mtimes=()
+count=0
 while IFS=$'\t' read -r eco name ver _ || [ -n "${eco:-}" ]; do
   eco=${eco%$'\r'}; name=${name%$'\r'}; ver=${ver%$'\r'}
   case $eco in ''|'#'*) continue ;; esac
   if [ -z "$name" ]; then echo "Skipping malformed line for ecosystem: $eco" >&2; continue; fi
-
-  dir="$cache_dir/osv/$(encode "$eco")"
-  if [ -n "$ver" ]; then file="$dir/$(encode "$name")@$(encode "$ver").json"; else file="$dir/$(encode "$name").json"; fi
-
-  status=''
-  fresh=0
-  if [ -f "$file" ] && [ "$refresh" -eq 0 ] && [ $((now - $(mtime "$file"))) -lt "$max_age" ]; then fresh=1; fi
-
-  if [ "$fresh" -eq 1 ]; then
-    status=cached
-  elif [ "$offline" -eq 0 ]; then
-    body="{\"package\":{\"ecosystem\":\"$(json_escape "$eco")\",\"name\":\"$(json_escape "$name")\"}"
-    [ -n "$ver" ] && body+=",\"version\":\"$(json_escape "$ver")\""
-    body+='}'
-    mkdir -p "$dir"
-    tmp="$file.tmp"
-    if curl -sS --fail --max-time 60 -X POST https://api.osv.dev/v1/query \
-         -H 'Content-Type: application/json' --data-binary "$body" -o "$tmp" &&
-       grep -q '^[[:space:]]*{' "$tmp" && grep -q '}[[:space:]]*$' "$tmp"; then
-      mv -f "$tmp" "$file"
-      if grep -q '"next_page_token": *"[^"]' "$file"; then status=partial; else status=fetched; fi
-    else
-      rm -f "$tmp"
-      echo "OSV query failed for $eco $name $ver" >&2
-    fi
-  fi
-  if [ -z "$status" ]; then
-    if [ -f "$file" ]; then status=stale; else status=missing; fi
-  fi
-
-  if [ "$status" = missing ]; then
-    printf '%s\t-\t-\t%s\t%s\t%s\t-\n' "$status" "$eco" "$name" "${ver:--}"
-  else
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status" "$(utc_time "$(mtime "$file")")" "$(vuln_ids "$file")" \
-      "$eco" "$name" "${ver:--}" "$file"
-  fi
+  encode "$eco"; dir="$cache_dir/osv/$REPLY"
+  encode "$name"; file="$dir/$REPLY"
+  if [ -n "$ver" ]; then encode "$ver"; file+="@$REPLY.json"; else file+=".json"; fi
+  ecos[count]=$eco; names[count]=$name; vers[count]=$ver; dirs[count]=$dir; files[count]=$file
+  statuses[count]=''; mtimes[count]=''
+  count=$((count + 1))
 done < "$inventory"
+
+# Modified times of the cached files, from one batched stat call (GNU stat, then BSD/macOS stat).
+existing=()
+for ((i = 0; i < count; i++)); do [ -f "${files[i]}" ] && existing+=("$i"); done
+if [ "${#existing[@]}" -gt 0 ]; then
+  if stat -c %Y / >/dev/null 2>&1; then stat_args=(-c %Y); else stat_args=(-f %m); fi
+  for i in "${existing[@]}"; do printf '%s\0' "${files[i]}"; done |
+    xargs -0 stat "${stat_args[@]}" > "$work/mtimes.txt"
+  j=0
+  while IFS= read -r t; do
+    i=${existing[j]}; j=$((j + 1))
+    mtimes[i]=$t
+    if [ "$refresh" -eq 0 ] && [ $((now - t)) -lt "$max_age" ]; then statuses[i]=cached; fi
+  done < "$work/mtimes.txt"
+fi
+
+# Query OSV for everything that is not fresh: batch first, then full details only for hits.
+if [ "$offline" -eq 0 ]; then
+  pending=()
+  for ((i = 0; i < count; i++)); do [ -z "${statuses[i]}" ] && pending+=("$i"); done
+  npending=${#pending[@]}
+  for ((start = 0; start < npending; start += batch_size)); do
+    end=$((start + batch_size)); [ "$end" -gt "$npending" ] && end=$npending
+    {
+      printf '{"queries":['
+      for ((j = start; j < end; j++)); do
+        [ "$j" -gt "$start" ] && printf ','
+        query_json "${pending[j]}"
+      done
+      printf ']}'
+    } > "$work/batch.json"
+    if ! osv_post https://api.osv.dev/v1/querybatch "$work/batch.json" "$work/batch-out.json"; then
+      echo "OSV batch query failed for $((end - start)) packages" >&2
+      continue
+    fi
+    split_results "$work/batch-out.json" > "$work/results.txt"
+    if [ "$(wc -l < "$work/results.txt" | tr -d ' ')" -ne $((end - start)) ]; then
+      echo "OSV batch query returned an unexpected number of results" >&2
+      continue
+    fi
+    j=$start
+    while IFS= read -r result; do
+      idx=${pending[j]}
+      j=$((j + 1))
+      case $result in
+        *'"vulns"'*|*'"next_page_token"'*) ;;
+        *) save_empty "$idx" && statuses[idx]=fetched; continue ;;
+      esac
+      query_json "$idx" > "$work/query.json"
+      if osv_post https://api.osv.dev/v1/query "$work/query.json" "$work/query-out.json"; then
+        save_cache "$idx" "$work/query-out.json"
+        if grep -q '"next_page_token": *"[^"]' "$work/query-out.json"; then statuses[idx]=partial; else statuses[idx]=fetched; fi
+      else
+        echo "OSV query failed for ${ecos[idx]} ${names[idx]} ${vers[idx]}" >&2
+      fi
+    done < "$work/results.txt"
+  done
+fi
+
+# Report, in inventory order.
+for ((i = 0; i < count; i++)); do
+  status=${statuses[i]}
+  ver=${vers[i]:--}
+  if [ -z "$status" ]; then
+    if [ -f "${files[i]}" ]; then status=stale; else status=missing; fi
+  fi
+  if [ "$status" = missing ]; then
+    printf '%s\t-\t-\t%s\t%s\t%s\t-\n' "$status" "${ecos[i]}" "${names[i]}" "$ver"
+  else
+    utc_time "${mtimes[i]:-$now}"; fetched=$REPLY
+    vuln_ids "${files[i]}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status" "$fetched" "$REPLY" \
+      "${ecos[i]}" "${names[i]}" "$ver" "${files[i]}"
+  fi
+done
