@@ -1,6 +1,6 @@
 # Source Review
 
-Use this reference when reviewing application code or pull request source changes. For credentials, keys, and tokens, use `references/secrets.md`.
+Use this reference when reviewing application code, or the code changed in a commit range. For credentials, keys, and tokens, use `references/secrets.md`.
 
 ## Focus Areas
 

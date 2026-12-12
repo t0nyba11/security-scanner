@@ -1,6 +1,6 @@
 # security-scanner
 
-An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, infrastructure-as-code (IaC), and pull requests. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
+An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, and infrastructure-as-code (IaC) in a git repository and its history. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
 
 The skill is a set of instructions for an AI coding agent, plus two small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, and it checks for known vulnerabilities by querying public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. It builds a full dependency inventory first, then checks it against a local cache of vulnerability data in the user's profile, so it queries online only for what the cache does not already hold or holds out of date.
 
@@ -11,7 +11,7 @@ The skill is a set of instructions for an AI coding agent, plus two small script
 - **Dependency and supply-chain review:** vulnerable direct and transitive packages for .NET, Java, JavaScript/TypeScript, Python, Go, PHP, Ruby, Rust, Docker images, and GitHub Actions, plus lockfile drift, unpinned versions, and unsafe package sources.
 - **Container and IaC review:** Dockerfiles, base images, Kubernetes, Terraform, ARM/Bicep, CloudFormation, and Helm.
 - **CI/CD pipeline review:** GitHub Actions, GitLab CI, Jenkins, and build scripts: untrusted code running with secrets, script injection, unpinned actions, over-broad tokens, and secrets in logs.
-- **Pull request review:** new or worsened risk introduced by the change, kept separate from pre-existing issues. Works from a local checkout of a pull request the user names; pull request content is treated as untrusted, and fork pull requests need the user's confirmation first. Inline comments are preferred for localized, actionable issues. Speculative or low-confidence concerns do not get blocking comments.
+- **Commit range review:** new or worsened risk introduced between two commits or branches (for example, a branch against `main`), kept separate from pre-existing issues. Uses local git only.
 
 Scanner-style matches are treated as leads, not findings. A finding is reported as confirmed only when it is tied to repository-specific evidence: a reachable source-to-sink path, a resolved dependency version inside an affected range, or a directly exposed configuration. Uncertain items are reported as potential issues, and areas the review did not cover are listed explicitly.
 
@@ -127,7 +127,7 @@ Supported platforms are Windows and Linux. macOS is not supported.
   - Linux: `bash`, `curl`, `grep`, `sed`, `awk`, `cut`, `paste`, `stat`, and `date` (GNU versions).
   - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
-  - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
+  - `git`, for commit range reviews and for checking git history for secrets. Without it, neither is done.
   - The project's package manager (`dotnet`, `npm`, `pnpm`, `yarn`, `mvn`, `gradle`, `pip`, `poetry`, `uv`, `go`, `composer`, `bundle`, `cargo`), to resolve exact dependency versions. Without one, the agent reads lockfiles directly. Built-in audits (`npm audit`, `yarn npm audit`, `pnpm audit`, `composer audit`, `dotnet list package --vulnerable`) are used as an optional cross-check.
   - `docker`, to read installed OS packages from a local container image. Files are copied out with `docker create` and `docker cp`; the image is never run. Without Docker, only the `FROM` tag and digest are checked.
   - A `GITHUB_TOKEN` environment variable, for a higher GitHub Advisory API rate limit.
