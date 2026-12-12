@@ -1,12 +1,10 @@
 <#
 .SYNOPSIS
 Tests the skill's PowerShell code: the redaction filter, the search patterns (.NET regex), and
-osv-cache.ps1. Runs on Windows PowerShell 5.1 and PowerShell 7.
+osv-lookup.ps1. Runs on Windows PowerShell 5.1 and PowerShell 7.
 
 .DESCRIPTION
-The cache tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
-If the SHARED_CACHE environment variable names a cache that tests/run-tests.sh filled, this also
-checks that osv-cache.ps1 reads what osv-cache.sh wrote.
+The lookup tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
 
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run-tests.ps1
@@ -118,20 +116,18 @@ try {
   elseif ($bad) { Write-Fail "patterns: $bad of $($patterns.Count) failed (listed above)" }
   else { Write-Pass "patterns: all $($patterns.Count) compile in .NET and match a sample" }
 
-  # --- osv-cache.ps1 --------------------------------------------------------------------------
+  # --- osv-lookup.ps1 -------------------------------------------------------------------------
 
-  $cacheScript = Join-Path $skill 'scripts/osv-cache.ps1'
+  $lookupScript = Join-Path $skill 'scripts/osv-lookup.ps1'
   $inventory = Join-Path $fixtures 'inventory.tsv'
-  $cache = Join-Path $tmp 'cache'
+  $packages = @(Get-Content -LiteralPath $inventory | Where-Object { $_ -and -not $_.StartsWith('#') }).Count
 
-  function ConvertFrom-CacheOutput($Lines) {
+  function ConvertFrom-LookupOutput($Lines) {
     @($Lines | ForEach-Object {
       $c = $_ -split "`t"
-      [pscustomobject]@{ Status = $c[0]; Ids = $c[2]; Name = $c[4] }
+      [pscustomobject]@{ Status = $c[0]; Ids = $c[1]; Name = $c[3]; File = $c[5] }
     })
   }
-
-  $packages = @(Get-Content -LiteralPath $inventory | Where-Object { $_ -and -not $_.StartsWith('#') }).Count
 
   function Test-Statuses([string]$Label, [string]$Want, $Rows) {
     $wrong = @($Rows | Where-Object { $_.Status -ne $Want })
@@ -142,40 +138,31 @@ try {
 
   function Test-Ids($Rows, [string]$Name, [string]$Want) {
     $ids = ($Rows | Where-Object { $_.Name -eq $Name }).Ids
-    if (",$ids," -like "*,$Want,*") { Write-Pass "osv-cache.ps1: $Name lists $Want" }
-    else { Write-Fail "osv-cache.ps1: $Name lists '$ids', expected $Want" }
+    if (",$ids," -like "*,$Want,*") { Write-Pass "osv-lookup.ps1: $Name lists $Want" }
+    else { Write-Fail "osv-lookup.ps1: $Name lists '$ids', expected $Want" }
   }
 
-  $run1 = ConvertFrom-CacheOutput (& $cacheScript -Inventory $inventory -CacheDir $cache -BatchSize 2)
-  Test-Statuses 'osv-cache.ps1 first run (batches of 2)' 'fetched' $run1
+  $run1 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv') -BatchSize 2)
+  Test-Statuses 'osv-lookup.ps1 (batches of 2)' 'ok' $run1
   Test-Ids $run1 'lodash' 'GHSA-35jh-r3h4-6jhm'
   Test-Ids $run1 'Newtonsoft.Json' 'GHSA-5crp-9r3c-p9vr'
   Test-Ids $run1 'security-scanner-test-no-such-package' '-'
   Test-Ids $run1 'actions/download-artifact' 'GHSA-cxww-7g56-2vh6'
   Test-Ids $run1 'pkg:npm/lodash@4.17.20' 'GHSA-35jh-r3h4-6jhm'
   Test-Ids $run1 'pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1' 'GHSA-jfh8-c2jp-5v3q'
-  $encoded = (Test-Path -LiteralPath (Join-Path $cache 'osv/npm/%40types%2Fnode@20.0.0.json')) -and
-             (Test-Path -LiteralPath (Join-Path $cache 'osv/GitHub%20Actions/actions%2Fdownload-artifact.json')) -and
-             (Test-Path -LiteralPath (Join-Path $cache 'osv/purl/pkg%3Anpm%2Flodash%404.17.20.json'))
-  if ($encoded) { Write-Pass 'osv-cache.ps1: cache file names are percent-encoded' }
-  else { Write-Fail 'osv-cache.ps1: expected percent-encoded cache file names' }
 
-  $run2 = ConvertFrom-CacheOutput (& $cacheScript -Inventory $inventory -CacheDir $cache)
-  Test-Statuses 'osv-cache.ps1 second run' 'cached' $run2
+  # Packages with advisories have a details file with the full advisories; the others have none.
+  $details = ($run1 | Where-Object { $_.Name -eq 'lodash' }).File
+  $clean = ($run1 | Where-Object { $_.Name -eq '@types/node' }).File
+  if ((Test-Path -LiteralPath $details) -and (Select-String -LiteralPath $details -Pattern '"affected"' -Quiet) -and $clean -eq '-') {
+    Write-Pass 'osv-lookup.ps1: saves full details only for packages with advisories'
+  } else { Write-Fail "osv-lookup.ps1: details file for lodash '$details', for @types/node '$clean'" }
 
-  $run3 = ConvertFrom-CacheOutput (& $cacheScript -Inventory $inventory -CacheDir $cache -Offline -MaxAgeHours 0)
-  Test-Statuses 'osv-cache.ps1 offline with expired cache' 'stale' $run3
-
-  $run4 = ConvertFrom-CacheOutput (& $cacheScript -Inventory $inventory -CacheDir (Join-Path $tmp 'empty-cache') -Offline)
-  Test-Statuses 'osv-cache.ps1 offline with no cache' 'missing' $run4
-
-  if ($env:SHARED_CACHE -and (Test-Path -LiteralPath $env:SHARED_CACHE)) {
-    $shared = ConvertFrom-CacheOutput (& $cacheScript -Inventory $inventory -CacheDir $env:SHARED_CACHE -Offline)
-    Test-Statuses 'osv-cache.ps1 reading the osv-cache.sh cache' 'cached' $shared
-    Test-Ids $shared 'lodash' 'GHSA-35jh-r3h4-6jhm'
-  } else {
-    'skip osv-cache.ps1 reading the osv-cache.sh cache (SHARED_CACHE not set)'
-  }
+  $env:OSV_API_URL = 'http://127.0.0.1:9'
+  try {
+    $run2 = ConvertFrom-LookupOutput (& $lookupScript -Inventory $inventory -OutDir (Join-Path $tmp 'osv-down') -WarningAction SilentlyContinue)
+  } finally { Remove-Item Env:OSV_API_URL }
+  Test-Statuses 'osv-lookup.ps1 with OSV unreachable' 'failed' $run2
 } finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

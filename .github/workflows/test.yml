@@ -25,22 +25,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # The runner context is only available at step level, so each step sets SHARED_CACHE.
       - name: Bash tests
         shell: bash
-        env:
-          SHARED_CACHE: ${{ runner.temp }}/shared-cache
         run: bash tests/run-tests.sh
 
       - name: PowerShell 7 tests
         shell: pwsh
-        env:
-          SHARED_CACHE: ${{ runner.temp }}/shared-cache
         run: ./tests/run-tests.ps1
 
       - name: Windows PowerShell 5.1 tests
         if: runner.os == 'Windows'
         shell: powershell
-        env:
-          SHARED_CACHE: ${{ runner.temp }}/shared-cache
         run: ./tests/run-tests.ps1

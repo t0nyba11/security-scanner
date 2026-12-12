@@ -55,7 +55,7 @@ Inspect lockfiles before making version-specific claims. For each advisory, asse
 
 For each ecosystem, identify the authoritative dependency source first: lockfile, resolved dependency tree, SBOM, or built image. Prefer resolved versions over manifest constraints when assessing vulnerability applicability.
 
-Check the finished inventory for known vulnerabilities using the local cache and public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed. If an audit reports an advisory that the database lookup missed, check it the same way as any other match before reporting it.
+Check the finished inventory for known vulnerabilities using the public databases as described in `references/cve-databases.md`. Do not install third-party scanners. The commands below are for building the resolved inventory. Commands marked *built-in audit* ship with the toolchain and query public advisory data themselves. Use them as an optional cross-check when the toolchain is already installed. If an audit reports an advisory that the database lookup missed, check it the same way as any other match before reporting it.
 
 Run each audit against the project's configured registry first. If the project installs from a private registry and the audit fails or returns no audit data (many private registries do not support audit requests), run it again against the public source:
 
@@ -265,7 +265,7 @@ Select-String -LiteralPath <sbom> -Pattern 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' -AllMa
 grep -oE 'pkg:[a-zA-Z0-9.+-]+/[^"<> ]+' <sbom> | sort -u
 ```
 
-* Put each purl on its own line in the inventory file for the cache scripts; they accept purls directly and remove qualifiers (`?arch=...`) and subpaths, because OSV finds nothing when those are present.
+* Put each purl on its own line in the inventory file for the lookup scripts; they accept purls directly and remove qualifiers (`?arch=...`) and subpaths, because OSV finds nothing when those are present.
 * OSV matches purls for npm, PyPI, Maven, NuGet, Go (`pkg:golang`), Cargo, RubyGems (`pkg:gem`), Composer, Debian (`pkg:deb`), and Red Hat (`pkg:rpm/redhat`).
 * OSV does not match `pkg:apk` (Alpine) or `pkg:github` (GitHub Actions) purls, and returns nothing rather than an error. Convert those to ecosystem lines (`Alpine:v3.19`, `GitHub Actions`), using the OSV Ecosystem Names table in `references/cve-databases.md`. Treat any other purl type that returns nothing as not checked, and say so in Coverage.
 * Purls without a version (`pkg:npm/lodash`) cannot be matched; record them as unresolved.

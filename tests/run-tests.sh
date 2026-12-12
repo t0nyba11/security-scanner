@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Tests the skill's Bash code: the redaction filter, the search patterns (grep -E), and osv-cache.sh.
-# The cache tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
+# Tests the skill's Bash code: the redaction filter, the search patterns (grep -E), and osv-lookup.sh.
+# The lookup tests query api.osv.dev with the public packages in tests/fixtures/inventory.tsv.
 #
 # Usage: bash tests/run-tests.sh
-# Set SHARED_CACHE to a directory to keep the cache, so tests/run-tests.ps1 can check that
-# osv-cache.ps1 reads what osv-cache.sh wrote.
 
 set -u
 
@@ -53,21 +51,18 @@ if [ "$total" -lt 90 ]; then fail "patterns: only $total extracted, expected 90 
 elif [ "$bad" -gt 0 ]; then fail "patterns: $bad of $total failed (listed above)"
 else pass "patterns: all $total compile in grep -E and match a sample"; fi
 
-# --- osv-cache.sh -----------------------------------------------------------------------------
+# --- osv-lookup.sh ----------------------------------------------------------------------------
 
-cache=${SHARED_CACHE:-$tmp/cache}
-if command -v cygpath >/dev/null 2>&1; then cache=$(cygpath -u "$cache"); fi # Windows Git Bash
-rm -rf "$cache"
-script="$skill/scripts/osv-cache.sh"
+script="$skill/scripts/osv-lookup.sh"
 inventory="$fixtures/inventory.tsv"
+packages=$(grep -cv '^#' "$inventory")
 
 # check_statuses LABEL STATUS OUTPUT_FILE: every line must have STATUS, one line per inventory package.
-packages=$(grep -cv '^#' "$inventory")
 check_statuses() {
   local label=$1 want=$2 out=$3 ok=1 lines st name
   lines=$(wc -l < "$out" | tr -d ' ')
   [ "$lines" -eq "$packages" ] || { echo "  expected $packages lines, got $lines"; ok=0; }
-  while IFS=$'\t' read -r st _ _ _ name _ _; do
+  while IFS=$'\t' read -r st _ _ name _ _; do
     [ "$st" = "$want" ] || { echo "  $name: $st"; ok=0; }
   done < "$out"
   if [ "$ok" -eq 1 ]; then pass "$label: all $want"; else fail "$label: expected all $want"; fi
@@ -76,41 +71,38 @@ check_statuses() {
 # check_ids OUTPUT_FILE NAME EXPECTED: EXPECTED is an advisory ID that must be listed, or - for none.
 check_ids() {
   local out=$1 name=$2 want=$3 ids
-  ids=$(awk -F'\t' -v n="$name" '$5 == n { print $3 }' "$out")
+  ids=$(awk -F'\t' -v n="$name" '$4 == n { print $2 }' "$out")
   case ",$ids," in
-    *",$want,"*) pass "osv-cache.sh: $name lists $want" ;;
-    *) fail "osv-cache.sh: $name lists '$ids', expected $want" ;;
+    *",$want,"*) pass "osv-lookup.sh: $name lists $want" ;;
+    *) fail "osv-lookup.sh: $name lists '$ids', expected $want" ;;
   esac
 }
 
-"$bash_bin" "$script" --batch-size 2 --cache-dir "$cache" "$inventory" > "$tmp/run1.txt"
-check_statuses "osv-cache.sh first run (batches of 2)" fetched "$tmp/run1.txt"
+"$bash_bin" "$script" --batch-size 2 "$inventory" "$tmp/osv" > "$tmp/run1.txt"
+check_statuses "osv-lookup.sh (batches of 2)" ok "$tmp/run1.txt"
 check_ids "$tmp/run1.txt" lodash GHSA-35jh-r3h4-6jhm
 check_ids "$tmp/run1.txt" Newtonsoft.Json GHSA-5crp-9r3c-p9vr
 check_ids "$tmp/run1.txt" security-scanner-test-no-such-package -
 check_ids "$tmp/run1.txt" actions/download-artifact GHSA-cxww-7g56-2vh6
 check_ids "$tmp/run1.txt" pkg:npm/lodash@4.17.20 GHSA-35jh-r3h4-6jhm
 check_ids "$tmp/run1.txt" pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1 GHSA-jfh8-c2jp-5v3q
-if [ -f "$cache/osv/npm/%40types%2Fnode@20.0.0.json" ] && [ -f "$cache/osv/GitHub%20Actions/actions%2Fdownload-artifact.json" ] &&
-   [ -f "$cache/osv/purl/pkg%3Anpm%2Flodash%404.17.20.json" ]; then
-  pass "osv-cache.sh: cache file names are percent-encoded"
+
+# Packages with advisories have a details file with the full advisories; the others have none.
+details=$(awk -F'\t' '$4 == "lodash" { print $6 }' "$tmp/run1.txt")
+clean=$(awk -F'\t' '$4 == "@types/node" { print $6 }' "$tmp/run1.txt")
+if [ -f "$details" ] && grep -q '"affected"' "$details" && [ "$clean" = - ]; then
+  pass "osv-lookup.sh: saves full details only for packages with advisories"
 else
-  fail "osv-cache.sh: expected percent-encoded cache file names"; find "$cache" -type f
+  fail "osv-lookup.sh: details file for lodash '$details', for @types/node '$clean'"
 fi
 
-"$bash_bin" "$script" --cache-dir "$cache" "$inventory" > "$tmp/run2.txt"
-check_statuses "osv-cache.sh second run" cached "$tmp/run2.txt"
-
-"$bash_bin" "$script" --offline --max-age-hours 0 --cache-dir "$cache" "$inventory" > "$tmp/run3.txt"
-check_statuses "osv-cache.sh offline with expired cache" stale "$tmp/run3.txt"
-
-"$bash_bin" "$script" --offline --cache-dir "$tmp/empty-cache" "$inventory" > "$tmp/run4.txt"
-check_statuses "osv-cache.sh offline with no cache" missing "$tmp/run4.txt"
+OSV_API_URL=http://127.0.0.1:9 "$bash_bin" "$script" "$inventory" "$tmp/osv-down" > "$tmp/run2.txt" 2>/dev/null
+check_statuses "osv-lookup.sh with OSV unreachable" failed "$tmp/run2.txt"
 
 # --- Line endings -----------------------------------------------------------------------------
 
 crlf=0
-for f in "$skill/scripts/osv-cache.sh" "$root/tests/run-tests.sh" "$fixtures"/*; do
+for f in "$skill/scripts/osv-lookup.sh" "$root/tests/run-tests.sh" "$fixtures"/*; do
   if grep -q "$(printf '\r')" "$f"; then echo "  CRLF line endings: $f"; crlf=1; fi
 done
 if [ "$crlf" -eq 0 ]; then pass "line endings: scripts and fixtures use LF"; else fail "line endings: CRLF found (listed above)"; fi
