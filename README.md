@@ -2,7 +2,7 @@
 
 An agent skill for evidence-based security reviews of source code, dependencies, secrets, containers, infrastructure-as-code (IaC), and pull requests. It produces findings developers can act on, each with a severity, a confidence rating, affected files, evidence, a risk explanation, and suggested remediation.
 
-The skill is a set of instructions for an AI coding agent. It ships no scanners. The agent reads the repository directly, and it checks for known vulnerabilities by querying public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. It builds a full dependency inventory first, then checks it against a local cache of vulnerability data in the user's profile, so it queries online only for what the cache does not already hold or holds out of date.
+The skill is a set of instructions for an AI coding agent, plus two small scripts for vulnerability lookups. It ships no scanners. The agent reads the repository directly, and it checks for known vulnerabilities by querying public CVE databases (OSV.dev, GitHub Advisory Database, NVD, CISA KEV, FIRST EPSS) with the HTTP client built into the OS. It builds a full dependency inventory first, then checks it against a local cache of vulnerability data in the user's profile, so it queries online only for what the cache does not already hold or holds out of date.
 
 ## What it does
 
@@ -42,7 +42,13 @@ The [`skills` CLI](https://github.com/vercel-labs/skills) installs skills straig
 
 It needs Node.js 22.20 or later, but only to install. The skill itself still uses only tools that ship with the OS.
 
-Install into the current project for Claude Code:
+Quickest way: run this and answer the prompts, which ask which agents (harnesses) to install for and where to install:
+
+```
+npx skills add t0nyba11/security-scanner
+```
+
+Or skip the agent prompt by naming the agent. This installs into the current project for Claude Code:
 
 ```
 npx skills add t0nyba11/security-scanner --skill security-scanner -a claude-code
@@ -113,8 +119,8 @@ Narrow the scope when you can. The agent loads only the reference files the scop
 The skill uses only tools that ship with the operating system, and it never installs anything. The only files it writes outside the scratch directory are its vulnerability data cache, at `$env:LOCALAPPDATA\security-scanner\cve-cache` on Windows and `~/.cache/security-scanner/cve-cache` on Linux and macOS. Delete that folder at any time to clear the cache.
 
 - **Required:** tools that ship with the OS:
-  - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`).
-  - Linux/macOS: `grep`, `cut`, and `curl`.
+  - Windows: PowerShell (`Get-ChildItem`, `Select-String`, `Invoke-RestMethod`). The lookup script runs with `-ExecutionPolicy Bypass`; if Group Policy blocks scripts, the agent makes the API calls directly instead.
+  - Linux/macOS: `bash`, `curl`, `grep`, `sed`, `cut`, `paste`, `stat`, and `date`.
   - Outbound HTTPS access to the public vulnerability databases. No API keys are needed.
 - **Optional:** used only when already installed. Each has a fallback, and the report's Coverage section lists anything the fallback could not check.
   - `git`, for pull request reviews and for checking git history for secrets. Without it, history is not checked.
@@ -126,7 +132,7 @@ All search patterns in the skill are written to work with both PowerShell `Selec
 
 ## Data sent to public databases
 
-Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent either, because they can reveal internal project names and invite dependency-confusion attacks. The report lists them as not checked. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
+Only package coordinates (ecosystem, name, version) and advisory IDs are sent. Source code, file paths, and other repository content are never sent. Private or internal package names are not sent to the vulnerability databases, and the report lists them as not checked. The exception is the optional built-in audits: `npm audit`, `yarn npm audit`, `pnpm audit`, and `composer audit` send the project's full package list, private names included, to the configured registry. If outbound network calls are not allowed, the online lookups are skipped and only the local cache is used. Packages missing from the cache are listed as not checked, and the report records the gap.
 
 The cache holds only public package coordinates and the public advisory data returned for them, as the raw responses from each database in a fixed folder layout (see `references/cve-databases.md`). It is never stored in, or read from, the repository being scanned.
 
@@ -151,6 +157,7 @@ Findings are mapped to CWE, OWASP Top 10:2025, and NIST SP 800-53 Rev. 5, using 
 ## Limitations
 
 - Known-vulnerability checks cover only packages with a known resolved version that are published to public registries. Vendored code, binaries, and private packages are not checked.
+- OS packages in RHEL-based images (UBI, Rocky, Alma) are not checked unless you approve running `rpm -qa` inside the image.
 - There is no static analysis tool. Code review relies on pattern searches and manual tracing, so it can miss issues that a dedicated SAST tool would find, and the agent assesses whether a vulnerable function is actually used by searching the code, not by full reachability analysis.
 - Unauthenticated rate limits apply (for example, NVD allows about 5 requests per 30 seconds). Large dependency trees take longer on the first run; later runs reuse the local cache.
 - Advisory data changes over time. Cached package results are refreshed after a day, and the report states how old the cached data from each source was.
